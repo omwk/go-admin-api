@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/omwk/go-admin-api/internal/modules/identity/permission"
 	"github.com/omwk/go-admin-api/internal/modules/integration"
@@ -28,6 +30,7 @@ func assertIntegrationCreateAndReveal(t *testing.T, f *integrationHTTPFixture) (
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	var view integration.View
 	require.NoError(t, json.Unmarshal(envelope.Data, &view))
+	assertIntegrationTimestampsMatchDatabase(t, f, created, view.ID, view.CreatedAt, view.UpdatedAt, false)
 	require.True(t, view.Credentials.Configured)
 	require.Equal(t, f.credential[:3]+"…"+f.credential[len(f.credential)-2:], view.Credentials.Hint)
 	require.NotContains(t, created.Body.String(), f.credential)
@@ -57,7 +60,15 @@ func assertIntegrationCreateAndReveal(t *testing.T, f *integrationHTTPFixture) (
 	require.Contains(t, string(detailBody.Data), view.Credentials.Hint)
 	var detailView integration.View
 	require.NoError(t, json.Unmarshal(detailBody.Data, &detailView))
+	assertIntegrationTimestampsMatchDatabase(t, f, detail, view.ID, detailView.CreatedAt, detailView.UpdatedAt, false)
 	require.True(t, detailView.Credentials.Configured)
+	listView := integration.Page{}
+	require.NoError(t, json.Unmarshal(page.Data, &listView))
+	require.NotEmpty(t, listView.List)
+	for _, item := range listView.List {
+		require.False(t, item.CreatedAt.IsZero())
+		require.False(t, item.UpdatedAt.IsZero())
+	}
 	t.Logf("#3 configured=%t hint=%s; response excludes plaintext", detailView.Credentials.Configured, detailView.Credentials.Hint)
 
 	for revealNo := 1; revealNo <= 20; revealNo++ {
@@ -80,6 +91,9 @@ func assertIntegrationUpdateIsolationAndDelete(t *testing.T, f *integrationHTTPF
 	updated, updatedBody := f.request(t, http.MethodPut, fmt.Sprintf("/integrations/%d", view.ID), update)
 	require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())
 	require.Contains(t, string(updatedBody.Data), "ERP renamed")
+	var updatedResponse integration.View
+	require.NoError(t, json.Unmarshal(updatedBody.Data, &updatedResponse))
+	assertIntegrationTimestampsMatchDatabase(t, f, updated, view.ID, updatedResponse.CreatedAt, updatedResponse.UpdatedAt, true)
 	updatedView, err := f.service.Get(withIntegrationTrace(f.ctx), integration.Actor{TenantID: 1, UserID: f.actor.User.ID}, view.ID)
 	require.NoError(t, err)
 	require.True(t, updatedView.Credentials.Configured)
@@ -87,6 +101,14 @@ func assertIntegrationUpdateIsolationAndDelete(t *testing.T, f *integrationHTTPF
 	require.Equal(t, 2, updatedView.RetryMax)
 	require.Equal(t, 5, updatedView.QPSLimit)
 	t.Logf("#6 update timeout_ms=%d retry_max=%d qps_limit=%d; credentials configured=%t", updatedView.TimeoutMS, updatedView.RetryMax, updatedView.QPSLimit, updatedView.Credentials.Configured)
+
+	credentials, credentialBody := f.request(t, http.MethodPut, fmt.Sprintf("/integrations/%d/credentials", view.ID), integration.CredentialInput{
+		Credentials: map[string]string{"token": f.credential + "-rotated"},
+	})
+	require.Equal(t, http.StatusOK, credentials.Code, credentials.Body.String())
+	var credentialResponse integration.View
+	require.NoError(t, json.Unmarshal(credentialBody.Data, &credentialResponse))
+	assertIntegrationTimestampsMatchDatabase(t, f, credentials, view.ID, credentialResponse.CreatedAt, credentialResponse.UpdatedAt, true)
 
 	newType := "basic"
 	switchType, _ := f.request(t, http.MethodPut, fmt.Sprintf("/integrations/%d", view.ID), integration.UpdateInput{
@@ -128,6 +150,23 @@ func assertIntegrationUpdateIsolationAndDelete(t *testing.T, f *integrationHTTPF
 	require.Equal(t, http.StatusOK, listed.Code)
 	require.NotContains(t, string(listedBody.Data), "delete-me")
 	t.Logf("#10 delete=%d detail_after_delete=%d list_contains=false", removed.Code, deletedDetail.Code)
+}
+
+func assertIntegrationTimestampsMatchDatabase(t *testing.T, f *integrationHTTPFixture, response *httptest.ResponseRecorder, id int64, createdAt, updatedAt time.Time, requireUpdated bool) {
+	t.Helper()
+	var databaseCreatedAt, databaseUpdatedAt time.Time
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	require.NoError(t, q.Raw("SELECT created_at, updated_at FROM integration WHERE id=?", id).Row().Scan(&databaseCreatedAt, &databaseUpdatedAt))
+	require.False(t, createdAt.IsZero())
+	require.False(t, updatedAt.IsZero())
+	require.WithinDuration(t, databaseCreatedAt, createdAt, time.Second)
+	require.WithinDuration(t, databaseUpdatedAt, updatedAt, time.Second)
+	if requireUpdated {
+		require.True(t, updatedAt.After(createdAt), "updated_at must be after created_at")
+	}
+	t.Logf("timestamp response=%s SQL=SELECT created_at,updated_at FROM integration WHERE id=%d -> %s,%s", response.Body.String(), id,
+		databaseCreatedAt.Format(time.RFC3339Nano), databaseUpdatedAt.Format(time.RFC3339Nano))
 }
 
 func assertIntegrationCrossTenantHTTP(t *testing.T, f *integrationHTTPFixture, id int64) {
