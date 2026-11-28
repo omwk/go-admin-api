@@ -12,6 +12,9 @@ import (
 
 // Codes cover the current system module and the published M1a compatibility entries.
 const (
+	IntegrationList        = "integration:list"
+	IntegrationManage      = "integration:manage"
+	IntegrationDebug       = "integration:debug"
 	SystemStorageManage    = "system:storage:manage"
 	SystemFileManage       = "system:file:manage"
 	BillingWalletList      = "billing:wallet:list"
@@ -219,7 +222,15 @@ func All() []Definition {
 		{ProductCategoryWrite, "维护类目", "product", "api"},
 		{ProductCategoryMap, "维护类目映射", "product", "api"},
 	}
-	return append(append(append(append(append(append(append(items, departmentPermissions()...), shareLinks()...), gatewayPermissions()...), billingPermissions()...), systemCatalogPermissions()...), storagePermissions()...), gatewayObservationPermissions()...)
+	return append(append(append(append(append(append(append(append(items, departmentPermissions()...), shareLinks()...), gatewayPermissions()...), billingPermissions()...), systemCatalogPermissions()...), storagePermissions()...), gatewayObservationPermissions()...), integrationPermissions()...)
+}
+
+func integrationPermissions() []Definition {
+	return []Definition{
+		{IntegrationList, "查看对内 API", "integration", "api"},
+		{IntegrationManage, "维护对内 API 与凭据", "integration", "api"},
+		{IntegrationDebug, "测试对内 API 连通性", "integration", "api"},
+	}
 }
 
 func gatewayObservationPermissions() []Definition {
@@ -305,6 +316,9 @@ func Export(out io.Writer) error {
 
 // Validate enforces three lowercase segments and a matching module namespace.
 func Validate(module, code string) error {
+	if module == "integration" && (code == IntegrationList || code == IntegrationManage || code == IntegrationDebug) {
+		return nil
+	}
 	// ADR-019 explicitly reserves this four-segment capability.
 	if module == "trade" && (code == TradeOrderPIIRead || code == TradeInquiryPIIRead) {
 		return nil

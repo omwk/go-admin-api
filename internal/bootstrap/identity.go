@@ -18,6 +18,7 @@ import (
 	"github.com/omwk/go-admin-api/internal/modules/catalog"
 	"github.com/omwk/go-admin-api/internal/modules/identity"
 	"github.com/omwk/go-admin-api/internal/modules/identity/authz"
+	"github.com/omwk/go-admin-api/internal/modules/integration"
 	"github.com/omwk/go-admin-api/internal/modules/shop"
 )
 
@@ -97,6 +98,14 @@ func RegisterIdentity(ctx context.Context, router *gin.Engine, database *db.DB, 
 		return nil, errors.Join(err, redis.markers.Close())
 	}
 	if err := registerTradeAndGatewayRoutes(router, service, profiles, database, shared, cfg); err != nil {
+		return nil, errors.Join(err, redis.markers.Close())
+	}
+	allowIntegrationLocal := cfg.App.Env == "dev" || cfg.App.Env == "test"
+	integrationService, err := integration.NewService(&integrationStore{database: database}, sealer, allowIntegrationLocal, time.Now)
+	if err != nil {
+		return nil, errors.Join(err, redis.markers.Close())
+	}
+	if err := integration.RegisterAdminRoutes(router, service, profiles, integrationService); err != nil {
 		return nil, errors.Join(err, redis.markers.Close())
 	}
 	return redis.markers.Close, nil

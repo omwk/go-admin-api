@@ -37,6 +37,12 @@ BE-IDN-011 的租户彻底删除保留 `after={code,rows:{table:count}}`；rows 
 | `identity.reauth` | 身份 / 重认证（成功或失败） |
 | `identity.register` | 身份 / 注册 |
 | `identity.register.verify` | 身份 / 注册 / 验证 |
+| `integration.create` | 对内 API / 创建 |
+| `integration.credential.reveal` | 对内 API / 凭据 / 查看明文（审计不含明文） |
+| `integration.credential.update` | 对内 API / 凭据 / 更新 |
+| `integration.delete` | 对内 API / 删除 |
+| `integration.test` | 对内 API / 连通性测试 |
+| `integration.update` | 对内 API / 更新 |
 | `notification.delivery.retry` | 通知 / 投递 / 重试 |
 | `notification.personal.delete` | 通知 / 个人目的地 / 删除（加密快照，不含明文 URL） |
 | `notification.personal.save` | 通知 / 个人目的地 / 保存（仅掩码与状态） |
