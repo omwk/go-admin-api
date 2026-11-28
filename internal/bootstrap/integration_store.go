@@ -163,7 +163,8 @@ func integrationDefinitions(rows []integrationRow) []integration.Definition {
 func integrationDefinition(row integrationRow) integration.Definition {
 	return integration.Definition{ID: row.ID, TenantID: row.TenantID, Name: row.Name, BaseURL: row.BaseURL, AuthType: row.AuthType,
 		AuthCipher: row.AuthCipher, AuthNonce: row.AuthNonce, AuthKeyVersion: row.AuthKeyVersion, TimeoutMS: row.TimeoutMS,
-		RetryMax: row.RetryMax, QPSLimit: row.QPSLimit, Status: row.Status, CreatedBy: row.CreatedBy}
+		RetryMax: row.RetryMax, QPSLimit: row.QPSLimit, Status: row.Status, CreatedBy: row.CreatedBy,
+		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 }
 
 func integrationMutationError(result *gorm.DB) error {
