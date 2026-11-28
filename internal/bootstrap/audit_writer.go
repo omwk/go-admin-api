@@ -21,7 +21,7 @@ var auditResources = map[string]auditResource{
 	"dict_item": {"sys_dict_item", "label", false}, "shop": {"shop", "name", false},
 	"customer": {"customer", "name", false}, "price_list": {"price_list", "name", false}, "pricelist": {"price_list", "name", false},
 	"share_link": {"share_link", "title", false}, "api_client": {"api_client", "name", false},
-	"api_route": {"api_route", "name", false}, "pricing_plan": {"pricing_plan", "name", false},
+	"api_route": {"api_route", "name", false}, "integration": {"integration", "name", false}, "pricing_plan": {"pricing_plan", "name", false},
 	"product": {"product_spu", "title", false}, "category": {"category", "name", false},
 }
 

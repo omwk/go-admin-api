@@ -1,0 +1,137 @@
+openapi: 3.0.3
+info:
+  title: Integration management API
+  version: 1.0.0
+paths:
+  /api/v1/admin/integrations:
+    get:
+      operationId: listIntegrations
+      x-permission: integration:list
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': {description: Integration list without credentials}
+        '401': {description: Unauthenticated}
+        '403': {description: Permission denied}
+    post:
+      operationId: createIntegration
+      x-permission: integration:manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IntegrationInput'}
+      responses:
+        '201': {description: Created integration with masked credentials}
+        '400': {description: Invalid input or unsafe URL}
+        '409': {description: Duplicate name}
+  /api/v1/admin/integrations/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/IntegrationID'}
+    get:
+      operationId: getIntegration
+      x-permission: integration:list
+      responses:
+        '200': {description: Integration detail with masked credentials}
+        '404': {description: Not found}
+    put:
+      operationId: updateIntegration
+      x-permission: integration:manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IntegrationUpdate'}
+      responses:
+        '200': {description: Updated integration with masked credentials}
+        '400': {description: Invalid input or auth type change without credentials}
+        '404': {description: Not found}
+    delete:
+      operationId: deleteIntegration
+      x-permission: integration:manage
+      responses:
+        '204': {description: Soft deleted}
+        '404': {description: Not found}
+  /api/v1/admin/integrations/{id}/credentials:
+    parameters:
+      - {$ref: '#/components/parameters/IntegrationID'}
+    put:
+      operationId: updateIntegrationCredentials
+      x-permission: integration:manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credentials]
+              properties:
+                credentials: {type: object, additionalProperties: {type: string}}
+      responses:
+        '200': {description: Updated credentials with masked response}
+        '400': {description: Invalid credentials}
+        '404': {description: Not found}
+  /api/v1/admin/integrations/{id}/credentials/reveal:
+    parameters:
+      - {$ref: '#/components/parameters/IntegrationID'}
+    post:
+      operationId: revealIntegrationCredentials
+      x-permission: integration:manage
+      responses:
+        '200': {description: Decrypted credentials, Cache-Control no-store}
+        '404': {description: Not found}
+        '429': {description: Daily reveal limit exceeded}
+  /api/v1/admin/integrations/{id}/test:
+    parameters:
+      - {$ref: '#/components/parameters/IntegrationID'}
+    post:
+      operationId: testIntegrationConnectivity
+      x-permission: integration:debug
+      responses:
+        '200':
+          description: Sanitized connectivity result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TestResult'}
+        '404': {description: Not found}
+components:
+  parameters:
+    IntegrationID:
+      name: id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+  schemas:
+    IntegrationInput:
+      type: object
+      required: [name, base_url, auth_type]
+      properties:
+        name: {type: string, maxLength: 200}
+        base_url: {type: string, format: uri}
+        auth_type: {type: string, enum: [none, api_key, bearer, basic, oauth2_client]}
+        credentials: {type: object, additionalProperties: {type: string}}
+        timeout_ms: {type: integer, minimum: 1000, maximum: 60000, default: 10000}
+        retry_max: {type: integer, minimum: 0, maximum: 5, default: 0}
+        qps_limit: {type: integer, minimum: 0, default: 0}
+        status: {type: string, enum: [active, disabled], default: active}
+    IntegrationUpdate:
+      type: object
+      required: [name, base_url, timeout_ms, retry_max, qps_limit, status]
+      properties:
+        name: {type: string, maxLength: 200}
+        base_url: {type: string, format: uri}
+        auth_type: {type: string, enum: [none, api_key, bearer, basic, oauth2_client]}
+        credentials: {type: object, additionalProperties: {type: string}}
+        timeout_ms: {type: integer, minimum: 1000, maximum: 60000}
+        retry_max: {type: integer, minimum: 0, maximum: 5}
+        qps_limit: {type: integer, minimum: 0}
+        status: {type: string, enum: [active, disabled]}
+    TestResult:
+      type: object
+      required: [ok, status_code, latency_ms]
+      properties:
+        ok: {type: boolean}
+        status_code: {type: integer}
+        latency_ms: {type: integer, format: int64}
+        error: {type: string, enum: [network_unreachable, invalid_url, auth_failed, timeout]}
