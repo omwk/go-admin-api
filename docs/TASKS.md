@@ -184,7 +184,8 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 | `BE-IDN-035-integration-base.md` | 新增 | SYN | 已合并 #78 | 对内 API 接入一期：定义与凭据 |
 | `BE-IDN-036-integration-timestamps.md` | 修复 | SYN | 已合并 #79 | 接入定义时间戳零值 |
 | `BE-IDN-037-integration-endpoints.md` | 新增 | SYN | 已合并 #80 | 对内 API 二期：端点、调试与调用日志 |
-| `BE-IDN-039-integration-menus.md` | 新增 | SYN | **待实现** | 接入管理菜单 |
+| `BE-IDN-039-integration-menus.md` | 新增 | SYN | **部分完成**（等 040） | 接入管理菜单 |
+| `BE-IDN-040-rollback-fk.md` | 修复 | SYS | **待实现** | 修正 042/043 回滚外键顺序 |
 | `FE-021.md` | 新增 | SYN | **待实现** | 接入管理控制台 |
 | `FE-IDN-020.md` | 新增 | GWY | 已合并 #30 | API 网关控制台 |
 | `BE-IDN-020-email-change.md` | 修复 | IDN | 已合并 #63 | 邮箱变更验证 |
