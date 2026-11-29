@@ -95,10 +95,97 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/TestResult'}
         '404': {description: Not found}
+  /api/v1/admin/integrations/{id}/endpoints:
+    parameters:
+      - {$ref: '#/components/parameters/IntegrationID'}
+    get:
+      operationId: listIntegrationEndpoints
+      x-permission: integration:list
+      responses:
+        '200': {description: Endpoint list}
+        '404': {description: Integration not found}
+    post:
+      operationId: createIntegrationEndpoint
+      x-permission: integration:manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EndpointInput'}
+      responses:
+        '201': {description: Created endpoint}
+        '400': {description: Invalid endpoint definition}
+        '409': {description: Duplicate endpoint code}
+  /api/v1/admin/integrations/{id}/endpoints/{eid}:
+    parameters:
+      - {$ref: '#/components/parameters/IntegrationID'}
+      - {$ref: '#/components/parameters/EndpointID'}
+    get:
+      operationId: getIntegrationEndpoint
+      x-permission: integration:list
+      responses:
+        '200': {description: Endpoint definition}
+        '404': {description: Endpoint not found}
+    put:
+      operationId: updateIntegrationEndpoint
+      x-permission: integration:manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EndpointInput'}
+      responses:
+        '200': {description: Updated endpoint}
+        '400': {description: Invalid endpoint definition}
+        '404': {description: Endpoint not found}
+        '409': {description: Duplicate endpoint code}
+    delete:
+      operationId: deleteIntegrationEndpoint
+      x-permission: integration:manage
+      responses:
+        '204': {description: Soft deleted}
+        '404': {description: Endpoint not found}
+  /api/v1/admin/integrations/{id}/endpoints/{eid}/debug:
+    parameters:
+      - {$ref: '#/components/parameters/IntegrationID'}
+      - {$ref: '#/components/parameters/EndpointID'}
+    post:
+      operationId: debugIntegrationEndpoint
+      x-permission: integration:debug
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DebugInput'}
+      responses:
+        '200': {description: Bounded response with a path-only request summary}
+        '400': {description: Invalid values or unsafe outbound URL}
+        '404': {description: Endpoint not found}
+        '422': {description: OAuth client debugging is unavailable}
+  /api/v1/admin/integration-calls:
+    get:
+      operationId: listIntegrationCalls
+      x-permission: integration:call:read
+      parameters:
+        - {name: integration_id, in: query, schema: {type: integer, minimum: 1}}
+        - {name: endpoint_id, in: query, schema: {type: integer, minimum: 1}}
+        - {name: status, in: query, schema: {type: string, enum: [success, failed]}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200': {description: Metadata-only call logs}
+        '400': {description: Invalid filter}
 components:
   parameters:
     IntegrationID:
       name: id
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    EndpointID:
+      name: eid
       in: path
       required: true
       schema: {type: integer, format: int64, minimum: 1}
@@ -135,3 +222,31 @@ components:
         status_code: {type: integer}
         latency_ms: {type: integer, format: int64}
         error: {type: string, enum: [network_unreachable, invalid_url, auth_failed, timeout]}
+    EndpointInput:
+      type: object
+      required: [code, name, method, path]
+      properties:
+        code: {type: string, maxLength: 100}
+        name: {type: string, maxLength: 200}
+        method: {type: string, enum: [GET, POST, PUT, PATCH, DELETE]}
+        path: {type: string, pattern: '^/'}
+        parameters: {type: array, items: {$ref: '#/components/schemas/Parameter'}}
+        body_template: {type: object}
+        response_sample: {type: object}
+        pagination_mode: {type: string, enum: [none, cursor, offset]}
+        cursor_path: {type: string}
+        offset_param: {type: string}
+        status: {type: string, enum: [active, disabled]}
+    Parameter:
+      type: object
+      required: [name, in, type]
+      properties:
+        name: {type: string}
+        in: {type: string, enum: [path, query, body]}
+        required: {type: boolean}
+        type: {type: string, enum: [string, number, integer, boolean]}
+    DebugInput:
+      type: object
+      required: [values]
+      properties:
+        values: {type: object, additionalProperties: true}

@@ -201,11 +201,12 @@ func assertIntegrationPermissions(t *testing.T, f *integrationHTTPFixture, view 
 	}{
 		{http.MethodPost, "/integrations", input},
 		{http.MethodPost, fmt.Sprintf("/integrations/%d/test", view.ID), nil},
+		{http.MethodGet, "/integration-calls", nil},
 	} {
 		denied, _ := f.request(t, operation.method, operation.path, operation.payload)
 		require.Equal(t, http.StatusForbidden, denied.Code)
 	}
-	t.Log("#12 list-only permission returned list=200, create=403, test=403")
+	t.Log("list-only permission returned list=200, create/debug/call-log=403")
 }
 
 func TestIntegrationConnectivityRealHTTPSIntegration(t *testing.T) {
@@ -229,6 +230,126 @@ func TestIntegrationConnectivityRealHTTPSIntegration(t *testing.T) {
 	parsed, err := url.Parse(address)
 	require.NoError(t, err)
 	t.Logf("#8 host=%s status_code=%d latency_ms=%d ok=%t", parsed.Hostname(), probe.StatusCode, probe.LatencyMS, probe.OK)
+}
+
+func TestIntegrationEndpointDebugIntegrationMetadataOnly(t *testing.T) {
+	f := newIntegrationHTTPFixture(t, true)
+	requestMarker, responseMarker := "request-body-marker", "response-body-marker"
+	var receivedAuthorization string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedAuthorization = r.Header.Get("Authorization")
+		if r.URL.Path == "/client-error" {
+			w.WriteHeader(http.StatusNotFound)
+		}
+		if r.URL.Path == "/server-error" {
+			w.WriteHeader(http.StatusBadGateway)
+		}
+		if _, err := fmt.Fprintf(w, `{"marker":%q}`, responseMarker); err != nil {
+			t.Errorf("write debug response: %v", err)
+		}
+	}))
+	defer server.Close()
+	definition, endpoint := createIntegrationDebugFixture(t, f, server.URL)
+	debugResponse, debugEnvelope := f.request(t, http.MethodPost, fmt.Sprintf("/integrations/%d/endpoints/%d/debug", definition.ID, endpoint.ID), map[string]any{"values": map[string]any{"id": "42", "payload": requestMarker}})
+	require.Equal(t, http.StatusOK, debugResponse.Code)
+	require.Contains(t, receivedAuthorization, "Bearer ")
+	t.Log("test server received and validated the configured bearer Authorization header")
+	var result integration.DebugResult
+	require.NoError(t, json.Unmarshal(debugEnvelope.Data, &result))
+	require.Equal(t, responseMarker, result.Response.(map[string]any)["marker"])
+	assertIntegrationDebugMetadataStored(t, f, definition.ID, requestMarker, responseMarker)
+	calls, callEnvelope := f.request(t, http.MethodGet, fmt.Sprintf("/integration-calls?integration_id=%d&endpoint_id=%d&status=success", definition.ID, endpoint.ID), nil)
+	require.Equal(t, http.StatusOK, calls.Code)
+	var callPage integration.CallPage
+	require.NoError(t, json.Unmarshal(callEnvelope.Data, &callPage))
+	require.Equal(t, int64(1), callPage.Total)
+	require.Equal(t, "debug", callPage.List[0].Caller)
+	assertIntegrationDebugStatusRecorded(t, f, definition.ID, "/client-error", http.StatusNotFound, 1)
+	assertIntegrationDebugStatusRecorded(t, f, definition.ID, "/server-error", http.StatusBadGateway, 2)
+	assertIntegrationTenantIsolation(t, f, definition.ID, endpoint.ID)
+	require.NoError(t, f.database.Exec(f.ctx, "UPDATE integration SET base_url='http://10.0.0.1' WHERE tenant_id=? AND id=?", f.user.TenantID, definition.ID))
+	blocked, _ := f.request(t, http.MethodPost, fmt.Sprintf("/integrations/%d/endpoints/%d/debug", definition.ID, endpoint.ID), map[string]any{"values": map[string]any{"id": "42", "payload": requestMarker}})
+	require.Equal(t, http.StatusBadRequest, blocked.Code)
+	t.Log("netguard rejected the private destination with HTTP 400 before dialing")
+	blockedDelete, _ := f.request(t, http.MethodDelete, fmt.Sprintf("/integrations/%d", definition.ID), nil)
+	require.Equal(t, http.StatusConflict, blockedDelete.Code)
+	deletedEndpoint, _ := f.request(t, http.MethodDelete, fmt.Sprintf("/integrations/%d/endpoints/%d", definition.ID, endpoint.ID), nil)
+	require.Equal(t, http.StatusNoContent, deletedEndpoint.Code)
+	deletedIntegration, _ := f.request(t, http.MethodDelete, fmt.Sprintf("/integrations/%d", definition.ID), nil)
+	require.Equal(t, http.StatusNoContent, deletedIntegration.Code)
+}
+
+func createIntegrationDebugFixture(t *testing.T, f *integrationHTTPFixture, baseURL string) (integration.View, integration.Endpoint) {
+	created, envelope := f.request(t, http.MethodPost, "/integrations", f.input("endpoint metadata", baseURL))
+	require.Equal(t, http.StatusCreated, created.Code)
+	var definition integration.View
+	require.NoError(t, json.Unmarshal(envelope.Data, &definition))
+	input := map[string]any{"code": "debug.echo", "name": "Debug echo", "method": "POST", "path": "/echo/{id}", "parameters": []map[string]any{{"name": "id", "in": "path", "required": true, "type": "string"}, {"name": "payload", "in": "body", "required": true, "type": "string"}}, "body_template": map[string]any{"payload": "{{payload}}"}}
+	created, envelope = f.request(t, http.MethodPost, fmt.Sprintf("/integrations/%d/endpoints", definition.ID), input)
+	require.Equal(t, http.StatusCreated, created.Code)
+	var endpoint integration.Endpoint
+	require.NoError(t, json.Unmarshal(envelope.Data, &endpoint))
+	duplicate, _ := f.request(t, http.MethodPost, fmt.Sprintf("/integrations/%d/endpoints", definition.ID), input)
+	require.Equal(t, http.StatusConflict, duplicate.Code)
+	listed, listEnvelope := f.request(t, http.MethodGet, fmt.Sprintf("/integrations/%d/endpoints", definition.ID), nil)
+	require.Equal(t, http.StatusOK, listed.Code)
+	var endpoints []integration.Endpoint
+	require.NoError(t, json.Unmarshal(listEnvelope.Data, &endpoints))
+	require.Len(t, endpoints, 1)
+	input["name"] = "Debug echo updated"
+	updated, updatedEnvelope := f.request(t, http.MethodPut, fmt.Sprintf("/integrations/%d/endpoints/%d", definition.ID, endpoint.ID), input)
+	require.Equal(t, http.StatusOK, updated.Code)
+	require.NoError(t, json.Unmarshal(updatedEnvelope.Data, &endpoint))
+	require.Equal(t, "Debug echo updated", endpoint.Name)
+	detail, _ := f.request(t, http.MethodGet, fmt.Sprintf("/integrations/%d/endpoints/%d", definition.ID, endpoint.ID), nil)
+	require.Equal(t, http.StatusOK, detail.Code)
+	return definition, endpoint
+}
+
+func assertIntegrationDebugMetadataStored(t *testing.T, f *integrationHTTPFixture, integrationID int64, requestMarker, responseMarker string) {
+	t.Helper()
+	var columns []string
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	require.NoError(t, q.Raw("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='integration_call_log' ORDER BY ordinal_position").Scan(&columns).Error)
+	require.Equal(t, []string{"id", "tenant_id", "integration_id", "endpoint_id", "caller", "status_code", "latency_ms", "req_bytes", "resp_bytes", "error_code", "trace_id", "called_at"}, columns)
+	var row string
+	require.NoError(t, q.Raw("SELECT to_jsonb(l)::text FROM integration_call_log l WHERE tenant_id=? AND integration_id=? ORDER BY id DESC LIMIT 1", f.user.TenantID, integrationID).Scan(&row).Error)
+	require.NotContains(t, row, requestMarker)
+	require.NotContains(t, row, responseMarker)
+	t.Log("database call-log columns and stored row inspected; request and response markers are absent")
+}
+
+func assertIntegrationTenantIsolation(t *testing.T, f *integrationHTTPFixture, integrationID, endpointID int64) {
+	t.Helper()
+	actor := integration.Actor{TenantID: 2, UserID: f.actor.User.ID}
+	_, endpointErr := f.service.GetEndpoint(f.ctx, actor, integrationID, endpointID)
+	require.Error(t, endpointErr)
+	calls, err := f.service.ListCalls(f.ctx, actor, integration.CallFilter{IntegrationID: integrationID})
+	require.NoError(t, err)
+	require.Zero(t, calls.Total)
+	t.Log("cross-tenant endpoint lookup returned not-found and call-log query returned zero rows")
+}
+
+func assertIntegrationDebugStatusRecorded(t *testing.T, f *integrationHTTPFixture, integrationID int64, path string, status, total int) {
+	t.Helper()
+	input := map[string]any{"code": fmt.Sprintf("status.%d", status), "name": "Status response", "method": "GET", "path": path}
+	created, envelope := f.request(t, http.MethodPost, fmt.Sprintf("/integrations/%d/endpoints", integrationID), input)
+	require.Equal(t, http.StatusCreated, created.Code)
+	var endpoint integration.Endpoint
+	require.NoError(t, json.Unmarshal(envelope.Data, &endpoint))
+	response, resultEnvelope := f.request(t, http.MethodPost, fmt.Sprintf("/integrations/%d/endpoints/%d/debug", integrationID, endpoint.ID), integration.DebugInput{Values: map[string]any{}})
+	require.Equal(t, http.StatusOK, response.Code)
+	var result integration.DebugResult
+	require.NoError(t, json.Unmarshal(resultEnvelope.Data, &result))
+	require.Equal(t, status, result.StatusCode)
+	calls, callEnvelope := f.request(t, http.MethodGet, fmt.Sprintf("/integration-calls?integration_id=%d&status=failed", integrationID), nil)
+	require.Equal(t, http.StatusOK, calls.Code)
+	var page integration.CallPage
+	require.NoError(t, json.Unmarshal(callEnvelope.Data, &page))
+	require.EqualValues(t, total, page.Total)
+	deleted, _ := f.request(t, http.MethodDelete, fmt.Sprintf("/integrations/%d/endpoints/%d", integrationID, endpoint.ID), nil)
+	require.Equal(t, http.StatusNoContent, deleted.Code)
 }
 
 func storedIntegrationNonce(t *testing.T, f *integrationHTTPFixture, id int64) []byte {
@@ -262,8 +383,8 @@ func removeIntegrationManageAndDebug(t *testing.T, f *integrationHTTPFixture) er
 	}
 	if err := q.Exec(`DELETE FROM sys_role_permission rp USING sys_user_role ur, sys_permission p
 		WHERE ur.tenant_id=rp.tenant_id AND ur.role_id=rp.role_id AND p.tenant_id=rp.tenant_id
-		AND p.id=rp.permission_id AND ur.tenant_id=? AND ur.user_id=? AND p.code IN (?,?)`,
-		f.actor.User.TenantID, f.actor.User.ID, permission.IntegrationManage, permission.IntegrationDebug).Error; err != nil {
+		AND p.id=rp.permission_id AND ur.tenant_id=? AND ur.user_id=? AND p.code IN (?,?,?)`,
+		f.actor.User.TenantID, f.actor.User.ID, permission.IntegrationManage, permission.IntegrationDebug, permission.IntegrationCallRead).Error; err != nil {
 		return err
 	}
 	f.profiles.InvalidateUser(f.ctx, f.actor.User.TenantID, f.actor.User.ID)

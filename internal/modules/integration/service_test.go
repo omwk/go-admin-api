@@ -173,6 +173,9 @@ func (s *memoryStore) SetCredentials(_ context.Context, _, _ int64, authType str
 	s.row.AuthType, s.row.AuthCipher, s.row.AuthNonce, s.row.AuthKeyVersion = authType, cipher, nonce, version
 	return s.row, nil
 }
-func (s *memoryStore) SoftDelete(context.Context, int64, int64) error       { return nil }
+func (s *memoryStore) SoftDelete(context.Context, int64, int64) error { return nil }
+func (s *memoryStore) HasActiveEndpoints(context.Context, int64, int64) (bool, error) {
+	return false, nil
+}
 func (s *memoryStore) RecordReveal(context.Context, audit.Event, int) error { return nil }
 func (s *memoryStore) Audit(context.Context, audit.Event) error             { return nil }

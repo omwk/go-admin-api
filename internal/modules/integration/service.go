@@ -226,6 +226,13 @@ func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {
 		if err != nil {
 			return err
 		}
+		hasEndpoints, err := s.store.HasActiveEndpoints(tx, actor.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if hasEndpoints {
+			return ErrEndpointConflict()
+		}
 		if err := s.store.SoftDelete(tx, actor.TenantID, id); err != nil {
 			return err
 		}

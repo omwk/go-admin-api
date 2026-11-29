@@ -120,6 +120,7 @@ type Store interface {
 	Update(context.Context, int64, int64, Input) (Definition, error)
 	SetCredentials(context.Context, int64, int64, string, []byte, []byte, int) (Definition, error)
 	SoftDelete(context.Context, int64, int64) error
+	HasActiveEndpoints(context.Context, int64, int64) (bool, error)
 	RecordReveal(context.Context, audit.Event, int) error
 	Audit(context.Context, audit.Event) error
 }

@@ -34,14 +34,21 @@ func TestIntegrationOpenAPIContract(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"GET /api/v1/admin/integrations":                          permission.IntegrationList,
-		"POST /api/v1/admin/integrations":                         permission.IntegrationManage,
-		"GET /api/v1/admin/integrations/{id}":                     permission.IntegrationList,
-		"PUT /api/v1/admin/integrations/{id}":                     permission.IntegrationManage,
-		"DELETE /api/v1/admin/integrations/{id}":                  permission.IntegrationManage,
-		"PUT /api/v1/admin/integrations/{id}/credentials":         permission.IntegrationManage,
-		"POST /api/v1/admin/integrations/{id}/credentials/reveal": permission.IntegrationManage,
-		"POST /api/v1/admin/integrations/{id}/test":               permission.IntegrationDebug,
+		"GET /api/v1/admin/integrations":                             permission.IntegrationList,
+		"POST /api/v1/admin/integrations":                            permission.IntegrationManage,
+		"GET /api/v1/admin/integrations/{id}":                        permission.IntegrationList,
+		"PUT /api/v1/admin/integrations/{id}":                        permission.IntegrationManage,
+		"DELETE /api/v1/admin/integrations/{id}":                     permission.IntegrationManage,
+		"PUT /api/v1/admin/integrations/{id}/credentials":            permission.IntegrationManage,
+		"POST /api/v1/admin/integrations/{id}/credentials/reveal":    permission.IntegrationManage,
+		"POST /api/v1/admin/integrations/{id}/test":                  permission.IntegrationDebug,
+		"GET /api/v1/admin/integrations/{id}/endpoints":              permission.IntegrationList,
+		"POST /api/v1/admin/integrations/{id}/endpoints":             permission.IntegrationManage,
+		"GET /api/v1/admin/integrations/{id}/endpoints/{eid}":        permission.IntegrationList,
+		"PUT /api/v1/admin/integrations/{id}/endpoints/{eid}":        permission.IntegrationManage,
+		"DELETE /api/v1/admin/integrations/{id}/endpoints/{eid}":     permission.IntegrationManage,
+		"POST /api/v1/admin/integrations/{id}/endpoints/{eid}/debug": permission.IntegrationDebug,
+		"GET /api/v1/admin/integration-calls":                        permission.IntegrationCallRead,
 	}
 	require.Equal(t, want, documented)
 	service, err := integration.NewService(&integrationStore{}, nil, false, time.Now)
@@ -50,7 +57,8 @@ func TestIntegrationOpenAPIContract(t *testing.T) {
 	require.NoError(t, integration.RegisterAdminRoutes(router, &identity.AuthService{}, &identity.ProfileService{}, service))
 	registered := map[string]string{}
 	for _, route := range router.Routes() {
-		registered[route.Method+" "+strings.ReplaceAll(route.Path, ":id", "{id}")] = ""
+		path := strings.ReplaceAll(strings.ReplaceAll(route.Path, ":id", "{id}"), ":eid", "{eid}")
+		registered[route.Method+" "+path] = ""
 	}
 	require.Equal(t, keysOf(want), keysOf(registered))
 	t.Logf("#14 OpenAPI operations=%d; documented method/path set matches Gin routes", len(registered))
