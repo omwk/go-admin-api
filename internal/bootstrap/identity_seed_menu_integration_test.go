@@ -21,7 +21,7 @@ func TestSeedMenuIntegrationUpgradeAndIdempotency(t *testing.T) {
 		permission_code=?, parent_id=? WHERE tenant_id=1 AND id=?`, permission.SystemUserList, before["/system"].ID, crm.ID))
 	require.NoError(t, SeedIdentity(f.ctx, f.database, f.password))
 	after := seedMenuRows(t, f.identityFixture, 1)
-	require.Len(t, after, 35)
+	require.Len(t, after, 39)
 	require.Equal(t, crm.ID, after["/crm"].ID)
 	crm.Sort = 4
 	require.Equal(t, crm, after["/crm"], "all code-owned fields, including nil/false, must be restored")
@@ -31,7 +31,7 @@ func TestSeedMenuIntegrationUpgradeAndIdempotency(t *testing.T) {
 	assertSeedMenuGraph(t, after)
 	require.NoError(t, SeedIdentity(f.ctx, f.database, f.password))
 	require.Equal(t, after, seedMenuRows(t, f.identityFixture, 1))
-	t.Log("menus 21 -> 35 -> 35; stable IDs, updated type/parent/fields, identical second seed")
+	t.Log("menus 21 -> 39 -> 39; stable IDs, updated type/parent/fields, identical second seed")
 }
 
 func TestSeedMenuIntegrationPreservesCustomAndForeignMenus(t *testing.T) {
@@ -64,7 +64,7 @@ func TestSeedMenuIntegrationNewTenantNavigationAndPermissions(t *testing.T) {
 	for _, root := range navigation.Menus {
 		paths = append(paths, *root.Path)
 	}
-	require.Equal(t, []string{"/system", "/trade", "/catalog", "/crm", "/open-platform"}, paths)
+	require.Equal(t, []string{"/system", "/trade", "/catalog", "/crm", "/open-platform", "/integration"}, paths)
 	system, found := s1bNavigationNode(navigation.Menus, "/system")
 	require.True(t, found)
 	for _, path := range []string{"/system/dicts", "/system/settings", "/system/tenants"} {
@@ -85,7 +85,66 @@ func TestSeedMenuIntegrationNewTenantNavigationAndPermissions(t *testing.T) {
 		require.False(t, child.Visible, "template routes remain hidden in the sidebar")
 	}
 	assertSeedMenuPermissionFilter(t, f)
-	t.Logf("new tenant=%d: 35 menus; root order 1/2/3/4/5; hidden routes projected with visible=false; OpenAPI valid", result.TenantID)
+	t.Logf("new tenant=%d: root order %v; hidden routes projected with visible=false; OpenAPI valid", result.TenantID, paths)
+}
+
+func TestSeedIntegrationMenusVisibilityAndPermissions(t *testing.T) {
+	// BE-IDN-039 §2: exercise the menu tree through the authenticated HTTP route.
+	f := newAdminFixture(t)
+	const rootPath = "/integration"
+	const callsPath = "/integration/calls"
+	const menusURL = "/api/v1/auth/menus"
+	paths := []string{"/integration/definitions", "/integration/endpoints", callsPath}
+	names := []string{"接入定义", "端点", "调用日志"}
+	w, navigation := profileRequest(t, f.router, menusURL, f.bearer)
+	require.Equal(t, 200, w.Code)
+	require.True(t, navigation.User.IsSuper)
+	root, found := s1bNavigationNode(navigation.Menus, rootPath)
+	require.True(t, found)
+	require.Equal(t, "接入管理", root.Name)
+	require.Equal(t, "dir", root.Type)
+	require.Equal(t, 6, root.Sort)
+	require.True(t, root.Visible)
+	require.Len(t, root.Children, len(paths))
+	for i, child := range root.Children {
+		require.Equal(t, paths[i], *child.Path)
+		require.Equal(t, names[i], child.Name)
+		require.Equal(t, i+1, child.Sort)
+		require.True(t, child.Visible)
+	}
+	t.Logf("GET %s super admin: %s (sort %d), children %v (sort 1/2/3)", menusURL, root.Name, root.Sort, paths)
+
+	tenantID := navigation.User.TenantID
+	rows := seedMenuRows(t, f.identityFixture, tenantID)
+	role := createAdminRole(t, f, "integration-reader")
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	for _, path := range append([]string{rootPath}, paths...) {
+		require.NoError(t, q.Create(&model.RoleMenu{TenantID: tenantID, RoleID: role.ID, MenuID: rows[path].ID}).Error)
+	}
+	require.NoError(t, q.Create(&model.UserRole{TenantID: tenantID, UserID: f.user.ID, RoleID: role.ID}).Error)
+	bearer := f.login(t).AccessToken
+	w, navigation = profileRequest(t, f.router, menusURL, bearer)
+	require.Equal(t, 200, w.Code)
+	require.NotContains(t, navigation.Permissions, permission.IntegrationList)
+	require.NotContains(t, navigation.Permissions, permission.IntegrationCallRead)
+	root, found = s1bNavigationNode(navigation.Menus, rootPath)
+	require.True(t, found)
+	require.Empty(t, root.Children)
+	t.Logf("GET %s with menu grants and neither permission: %d children", menusURL, len(root.Children))
+
+	var callRead model.Permission
+	require.NoError(t, q.Select("id").Where("tenant_id = ? AND code = ?", tenantID, permission.IntegrationCallRead).Take(&callRead).Error)
+	require.NoError(t, q.Create(&model.RolePermission{TenantID: tenantID, RoleID: role.ID, PermissionID: callRead.ID}).Error)
+	w, navigation = profileRequest(t, f.router, menusURL, bearer)
+	require.Equal(t, 200, w.Code)
+	require.Contains(t, navigation.Permissions, permission.IntegrationCallRead)
+	require.NotContains(t, navigation.Permissions, permission.IntegrationList)
+	root, found = s1bNavigationNode(navigation.Menus, rootPath)
+	require.True(t, found)
+	require.Len(t, root.Children, 1)
+	require.Equal(t, callsPath, *root.Children[0].Path)
+	t.Logf("GET %s with only %s: %s", menusURL, permission.IntegrationCallRead, *root.Children[0].Path)
 }
 
 func assertSeedMenuPermissionFilter(t *testing.T, f *tenantFixture) {
@@ -109,7 +168,8 @@ func removeNewSeedMenus(t *testing.T, f *adminFixture) {
 	defer cancel()
 	paths := []string{"/catalog", "/catalog/products", "/catalog/products/:id", "/system/dicts", "/system/settings",
 		"/system/tenants/templates", "/system/tenants/templates/:id", "/system/storage", "/system/files",
-		"/open-platform", "/open-platform/clients", "/open-platform/routes", "/open-platform/calls", "/open-platform/usage"}
+		"/open-platform", "/open-platform/clients", "/open-platform/routes", "/open-platform/calls", "/open-platform/usage",
+		"/integration", "/integration/definitions", "/integration/endpoints", "/integration/calls"}
 	var ids []int64
 	require.NoError(t, q.Model(&model.Menu{}).Where("tenant_id=1 AND path IN ?", paths).Pluck("id", &ids).Error)
 	if len(ids) > 0 {
@@ -135,7 +195,7 @@ func seedMenuRows(t *testing.T, f *identityFixture, tenant int64) map[string]mod
 
 func assertSeedMenuGraph(t *testing.T, rows map[string]model.Menu) {
 	t.Helper()
-	for i, path := range []string{"/system", "/trade", "/catalog", "/crm", "/open-platform"} {
+	for i, path := range []string{"/system", "/trade", "/catalog", "/crm", "/open-platform", "/integration"} {
 		require.Equal(t, "dir", rows[path].Type)
 		require.Equal(t, i+1, rows[path].Sort)
 	}

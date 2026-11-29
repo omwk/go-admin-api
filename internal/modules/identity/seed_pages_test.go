@@ -42,6 +42,9 @@ var declaredMenuPages = []struct {
 	{"/open-platform/routes", "/open-platform", permission.GatewayRouteList, "open-platform/routes/index", false},
 	{"/open-platform/calls", "/open-platform", permission.GatewayCallRead, "open-platform/calls/index", false},
 	{"/open-platform/usage", "/open-platform", permission.GatewayCallRead, "open-platform/usage/index", false},
+	{"/integration/definitions", "/integration", permission.IntegrationList, "integration/definitions/index", false},
+	{"/integration/endpoints", "/integration", permission.IntegrationList, "integration/endpoints/index", false},
+	{"/integration/calls", "/integration", permission.IntegrationCallRead, "integration/calls/index", false},
 }
 
 type menuSeedRecorder struct {
@@ -133,7 +136,8 @@ func TestMenuSeedComponentGuardRejectsInvalid(t *testing.T) {
 
 func TestMenuSeedCoverageRejectsMissingPage(t *testing.T) {
 	for _, path := range []string{"/system/dicts", "/system/storage", "/system/files",
-		"/open-platform/clients", "/open-platform/routes", "/open-platform/calls", "/open-platform/usage"} {
+		"/open-platform/clients", "/open-platform/routes", "/open-platform/calls", "/open-platform/usage",
+		"/integration/definitions", "/integration/endpoints", "/integration/calls"} {
 		t.Run(path, func(t *testing.T) {
 			menus := seedMenus()
 			for i, menu := range menus {

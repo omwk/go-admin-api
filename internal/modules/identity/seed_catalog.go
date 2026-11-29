@@ -45,6 +45,10 @@ func seedMenus() []repo.SeedMenu {
 		seedMenu("路由", "menu", "/open-platform/routes", "/open-platform", "open-platform/routes/index", permission.GatewayRouteList, 2),
 		seedMenu("调用日志", "menu", "/open-platform/calls", "/open-platform", "open-platform/calls/index", permission.GatewayCallRead, 3),
 		seedMenu("用量统计", "menu", "/open-platform/usage", "/open-platform", "open-platform/usage/index", permission.GatewayCallRead, 4),
+		seedMenu("接入管理", "dir", "/integration", "", "", "", 6),
+		seedMenu("接入定义", "menu", "/integration/definitions", "/integration", "integration/definitions/index", permission.IntegrationList, 1),
+		seedMenu("端点", "menu", "/integration/endpoints", "/integration", "integration/endpoints/index", permission.IntegrationList, 2),
+		seedMenu("调用日志", "menu", "/integration/calls", "/integration", "integration/calls/index", permission.IntegrationCallRead, 3),
 	}
 }
 
