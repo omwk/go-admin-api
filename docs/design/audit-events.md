@@ -41,6 +41,10 @@ BE-IDN-011 的租户彻底删除保留 `after={code,rows:{table:count}}`；rows 
 | `integration.credential.reveal` | 对内 API / 凭据 / 查看明文（审计不含明文） |
 | `integration.credential.update` | 对内 API / 凭据 / 更新 |
 | `integration.delete` | 对内 API / 删除 |
+| `integration.endpoint.create` | 对内 API / 端点 / 创建 |
+| `integration.endpoint.update` | 对内 API / 端点 / 更新 |
+| `integration.endpoint.delete` | 对内 API / 端点 / 删除 |
+| `integration.debug` | 对内 API / 端点 / 调试（仅端点 ID、状态码、耗时） |
 | `integration.test` | 对内 API / 连通性测试 |
 | `integration.update` | 对内 API / 更新 |
 | `notification.delivery.retry` | 通知 / 投递 / 重试 |

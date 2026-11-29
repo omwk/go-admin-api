@@ -62,6 +62,8 @@ func tenantPurgeExemptions() map[string]tenantPurgeExemption {
 		"credential_notification_setting":   {"凭据通知配置业务", false},
 		"api_client":                        {"网关应用及所有者外键", false},
 		"integration":                       {"对内 API 定义及加密凭据", false},
+		"integration_endpoint":              {"对内 API 端点定义", false},
+		"integration_call_log":              {"对内 API 调用元数据", false},
 		"api_client_secret":                 {"网关应用凭据", false},
 		"api_route":                         {"网关路由业务", false},
 		"api_client_route":                  {"网关路由授权业务", false},

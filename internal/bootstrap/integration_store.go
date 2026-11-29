@@ -123,6 +123,14 @@ func (s *integrationStore) SoftDelete(ctx context.Context, tenantID, id int64) e
 	return integrationMutationError(result)
 }
 
+func (s *integrationStore) HasActiveEndpoints(ctx context.Context, tenantID, id int64) (bool, error) {
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	var count int64
+	err := q.Table("integration_endpoint").Where("tenant_id=? AND integration_id=? AND status<>'deleted'", tenantID, id).Count(&count).Error
+	return count > 0, integrationDBError(err)
+}
+
 func (s *integrationStore) RecordReveal(ctx context.Context, event audit.Event, dailyLimit int) error {
 	if !db.InTransaction(ctx) {
 		return integrationUnavailable()

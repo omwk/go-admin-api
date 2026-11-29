@@ -15,6 +15,7 @@ const (
 	IntegrationList        = "integration:list"
 	IntegrationManage      = "integration:manage"
 	IntegrationDebug       = "integration:debug"
+	IntegrationCallRead    = "integration:call:read"
 	SystemStorageManage    = "system:storage:manage"
 	SystemFileManage       = "system:file:manage"
 	BillingWalletList      = "billing:wallet:list"
@@ -230,6 +231,7 @@ func integrationPermissions() []Definition {
 		{IntegrationList, "查看对内 API", "integration", "api"},
 		{IntegrationManage, "维护对内 API 与凭据", "integration", "api"},
 		{IntegrationDebug, "测试对内 API 连通性", "integration", "api"},
+		{IntegrationCallRead, "查看对内 API 调用日志", "integration", "api"},
 	}
 }
 
@@ -316,7 +318,7 @@ func Export(out io.Writer) error {
 
 // Validate enforces three lowercase segments and a matching module namespace.
 func Validate(module, code string) error {
-	if module == "integration" && (code == IntegrationList || code == IntegrationManage || code == IntegrationDebug) {
+	if module == "integration" && (code == IntegrationList || code == IntegrationManage || code == IntegrationDebug || code == IntegrationCallRead) {
 		return nil
 	}
 	// ADR-019 explicitly reserves this four-segment capability.

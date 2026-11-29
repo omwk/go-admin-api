@@ -15,6 +15,7 @@ var menuProjectionExempt = map[string]string{
 	permission.IntegrationList:          "BE-IDN-035 delivers the management API; the integration console UI is a separate frontend task.",
 	permission.IntegrationManage:        "BE-IDN-035 delivers the management API; the integration console UI is a separate frontend task.",
 	permission.IntegrationDebug:         "BE-IDN-035 delivers connectivity checks; the integration console UI is a separate frontend task.",
+	permission.IntegrationCallRead:      "BE-IDN-037 delivers the call log API; the integration console UI is a separate frontend task.",
 	permission.GatewayClientManage:      "BE-IDN-029 delivers the backend trial API; the gateway console UI is a separate frontend task.",
 	permission.SystemNotifyBroadcast:    "BE-IDN-018 supplies announcement APIs; FE-IDN-013 owns the announcement UI and menu projection.",
 	permission.SystemSettingUpdate:      "S2 settings are API-only; the settings page is a separate task.",

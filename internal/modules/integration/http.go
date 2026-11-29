@@ -2,14 +2,18 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/omwk/go-admin-api/internal/kernel/audit"
 	"github.com/omwk/go-admin-api/internal/kernel/httpx"
+	"github.com/omwk/go-admin-api/internal/kernel/logger"
 	"github.com/omwk/go-admin-api/internal/modules/identity"
 	"github.com/omwk/go-admin-api/internal/modules/identity/permission"
 )
@@ -32,6 +36,13 @@ func adminRoutes() []adminRoute {
 		{http.MethodPost, "/integrations/:id/credentials/reveal", permission.IntegrationManage},
 		{http.MethodPost, "/integrations/:id/test", permission.IntegrationDebug},
 		{http.MethodDelete, "/integrations/:id", permission.IntegrationManage},
+		{http.MethodGet, "/integrations/:id/endpoints", permission.IntegrationList},
+		{http.MethodPost, "/integrations/:id/endpoints", permission.IntegrationManage},
+		{http.MethodGet, "/integrations/:id/endpoints/:eid", permission.IntegrationList},
+		{http.MethodPut, "/integrations/:id/endpoints/:eid", permission.IntegrationManage},
+		{http.MethodDelete, "/integrations/:id/endpoints/:eid", permission.IntegrationManage},
+		{http.MethodPost, "/integrations/:id/endpoints/:eid/debug", permission.IntegrationDebug},
+		{http.MethodGet, "/integration-calls", permission.IntegrationCallRead},
 	}
 }
 
@@ -65,6 +76,19 @@ func handleAdmin(c *gin.Context, service *Service, route adminRoute) {
 			return
 		}
 		id = parsed
+	}
+	eid := int64(0)
+	if c.Param("eid") != "" {
+		parsed, err := strconv.ParseInt(c.Param("eid"), 10, 64)
+		if err != nil || parsed <= 0 {
+			httpx.Fail(c, invalid())
+			return
+		}
+		eid = parsed
+	}
+	if strings.Contains(route.path, "/endpoints") || route.path == "/integration-calls" {
+		handleEndpointAdmin(ctx, c, service, actor, id, eid, route)
+		return
 	}
 	switch route.method + " " + route.path {
 	case "GET /integrations":
@@ -108,6 +132,85 @@ func handleAdmin(c *gin.Context, service *Service, route adminRoute) {
 		}
 		httpx.NoContent(c)
 	}
+}
+
+func handleEndpointAdmin(ctx context.Context, c *gin.Context, service *Service, actor Actor, id, eid int64, route adminRoute) {
+	switch route.method + " " + route.path {
+	case "GET /integrations/:id/endpoints":
+		out, err := service.ListEndpoints(ctx, actor, id)
+		respond(c, out, http.StatusOK, err)
+	case "POST /integrations/:id/endpoints":
+		var in EndpointInput
+		if !decodeBody(c, &in) {
+			return
+		}
+		out, err := service.SaveEndpoint(ctx, actor, id, 0, in)
+		respond(c, out, http.StatusCreated, err)
+	case "GET /integrations/:id/endpoints/:eid":
+		out, err := service.GetEndpoint(ctx, actor, id, eid)
+		respond(c, out, http.StatusOK, err)
+	case "PUT /integrations/:id/endpoints/:eid":
+		var in EndpointInput
+		if !decodeBody(c, &in) {
+			return
+		}
+		out, err := service.SaveEndpoint(ctx, actor, id, eid, in)
+		respond(c, out, http.StatusOK, err)
+	case "DELETE /integrations/:id/endpoints/:eid":
+		if err := service.DeleteEndpoint(ctx, actor, id, eid); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		httpx.NoContent(c)
+	case "POST /integrations/:id/endpoints/:eid/debug":
+		var in DebugInput
+		if !decodeBody(c, &in) {
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		out, err := service.Debug(ctx, actor, id, eid, in, logger.TraceID(ctx))
+		respond(c, out, http.StatusOK, err)
+	case "GET /integration-calls":
+		handleCalls(c, service, actor)
+	}
+}
+
+func handleCalls(c *gin.Context, service *Service, actor Actor) {
+	var f CallFilter
+	var err error
+	for key, target := range map[string]*int64{"integration_id": &f.IntegrationID, "endpoint_id": &f.EndpointID} {
+		if raw := c.Query(key); raw != "" {
+			*target, err = strconv.ParseInt(raw, 10, 64)
+			if err != nil || *target <= 0 {
+				httpx.Fail(c, invalid())
+				return
+			}
+		}
+	}
+	f.Status = c.Query("status")
+	f.Page = 1
+	f.PageSize = 20
+	if c.Query("page") != "" {
+		f.Page, err = strconv.Atoi(c.Query("page"))
+	}
+	if err == nil && c.Query("page_size") != "" {
+		f.PageSize, err = strconv.Atoi(c.Query("page_size"))
+	}
+	if err != nil {
+		httpx.Fail(c, invalid())
+		return
+	}
+	for key, target := range map[string]*time.Time{"from": &f.From, "to": &f.To} {
+		if raw := c.Query(key); raw != "" {
+			*target, err = time.Parse(time.RFC3339, raw)
+			if err != nil {
+				httpx.Fail(c, invalid())
+				return
+			}
+		}
+	}
+	out, err := service.ListCalls(c.Request.Context(), actor, f)
+	respond(c, out, http.StatusOK, err)
 }
 
 func handleList(c *gin.Context, service *Service, actor Actor) {
