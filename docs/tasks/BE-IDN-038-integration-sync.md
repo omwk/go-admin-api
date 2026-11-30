@@ -38,6 +38,14 @@
 
 6) 端点表当前列（BE-IDN-037）
    无 resource / items_path / external_id_path
+
+7) platform.auth_type 约束（000004_shop_init.up.sql:7）
+   CHECK (auth_type IN ('oauth2','api_key','cookie','session'))
+   → 接入的 none/bearer/basic/oauth2_client 无法写入
+
+8) 代码侧是否校验 platform.auth_type
+   kernel/crypto/aad.go:21 的白名单只用于「店铺凭据 AAD」，不校验 platform 行
+   → 扩展数据库约束即可，无需改 Go 校验
 ```
 
 结论：三期不是「加一个适配器」，要动 **四处**：平台解析、凭据来源、店铺绑定、端点与同步资源的映射。
@@ -71,6 +79,27 @@ CREATE UNIQUE INDEX integration_endpoint_resource
 - 端点删除/停用后释放资源占用
 
 ### 2.2 平台记录自动维护
+
+迁移 000044 同时扩展认证类型约束（`platform.auth_type` 是元数据，无代码校验）：
+
+```sql
+ALTER TABLE platform DROP CONSTRAINT platform_auth_type_check;
+ALTER TABLE platform ADD CONSTRAINT platform_auth_type_check
+  CHECK (auth_type IN ('oauth2','oauth2_client','api_key','bearer','basic','cookie','session','none'));
+```
+
+down：
+
+```sql
+UPDATE platform SET auth_type='api_key'
+ WHERE auth_type NOT IN ('oauth2','api_key','cookie','session');
+ALTER TABLE platform DROP CONSTRAINT platform_auth_type_check;
+ALTER TABLE platform ADD CONSTRAINT platform_auth_type_check
+  CHECK (auth_type IN ('oauth2','api_key','cookie','session'));
+```
+
+> down 必须先把新类型归一为 `api_key`，否则恢复旧约束会失败。
+> `integration:` 平台行保留（店铺可能仍引用），只是认证类型字段归一。
 
 接入创建时：
 
