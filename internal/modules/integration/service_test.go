@@ -143,6 +143,8 @@ type memoryStore struct {
 	row Definition
 }
 
+func (*memoryStore) SyncPlatform(context.Context, int64, int64) error { return nil }
+
 func (s *memoryStore) Transaction(ctx context.Context, fn func(context.Context) error) error {
 	return fn(ctx)
 }

@@ -23,9 +23,10 @@ type integrationSeedCounts struct {
 
 func TestSeedMigrationIntegrationRollbackAndRestore(t *testing.T) {
 	f := newIdentityFixture(t)
+	latest := latestBootstrapMigration(t)
 	state, err := f.database.Migrate(f.ctx, "version")
 	require.NoError(t, err)
-	require.Equal(t, db.MigrationVersion{Version: 43}, state)
+	require.Equal(t, db.MigrationVersion{Version: latest}, state)
 	require.NoError(t, SeedIdentity(f.ctx, f.database, f.password))
 	ensureIntegrationRollbackMenuGrant(t, f)
 
@@ -38,6 +39,7 @@ func TestSeedMigrationIntegrationRollbackAndRestore(t *testing.T) {
 	require.GreaterOrEqual(t, seeded.Menus, int64(1))
 	require.GreaterOrEqual(t, seeded.RoleMenus, int64(1))
 
+	migrationAt(f.ctx, t, f.database, 43)
 	state, err = f.database.Migrate(f.ctx, "down")
 	require.NoError(t, err)
 	require.Equal(t, db.MigrationVersion{Version: 42}, state)
@@ -57,13 +59,13 @@ func TestSeedMigrationIntegrationRollbackAndRestore(t *testing.T) {
 
 	state, err = f.database.Migrate(f.ctx, "up")
 	require.NoError(t, err)
-	require.False(t, state.Dirty)
+	require.Equal(t, db.MigrationVersion{Version: latest}, state)
 	require.NoError(t, SeedIdentity(f.ctx, f.database, f.password))
 	restored := countIntegrationSeedRows(t, f, allCodes)
 	require.Equal(t, seeded.Permissions, restored.Permissions)
 	require.Equal(t, seeded.RolePermissions, restored.RolePermissions)
-	t.Logf("full migration chain 43->42->41->43: final=%+v; restored counts sys_menu=%d sys_role_menu=%d sys_permission=%d sys_role_permission=%d",
-		state, restored.Menus, restored.RoleMenus, restored.Permissions, restored.RolePermissions)
+	t.Logf("migration chain from %d through 43->42->41 back to %d; restored counts sys_menu=%d sys_role_menu=%d sys_permission=%d sys_role_permission=%d",
+		latest, state.Version, restored.Menus, restored.RoleMenus, restored.Permissions, restored.RolePermissions)
 }
 
 func ensureIntegrationRollbackMenuGrant(t *testing.T, f *identityFixture) {

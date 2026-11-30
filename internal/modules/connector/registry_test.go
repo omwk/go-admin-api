@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,4 +30,31 @@ func TestPlatformErrorPreservesKindAndStatus(t *testing.T) {
 	require.Equal(t, ErrRateLimited, err.Kind)
 	require.Equal(t, 429, err.Status)
 	require.Contains(t, err.Error(), "rate_limited")
+}
+
+type testResolver func(context.Context, string) (Platform, bool, error)
+
+func (r testResolver) Resolve(ctx context.Context, code string) (Platform, bool, error) {
+	return r(ctx, code)
+}
+
+func TestRegistryResolveKeepsStaticLookupFirst(t *testing.T) {
+	registry := NewRegistry()
+	require.NoError(t, registry.Register(testPlatform{code: "static"}))
+	ctx := context.Background()
+	resolverError := errors.New("resolver unavailable")
+	registry.WithResolver(testResolver(func(gotCtx context.Context, code string) (Platform, bool, error) {
+		require.Equal(t, ctx, gotCtx)
+		require.Equal(t, "dynamic", code)
+		return nil, false, resolverError
+	}))
+	platform, found, err := registry.Resolve(ctx, "static")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, "static", platform.Code())
+	_, found = registry.Get("dynamic")
+	require.False(t, found)
+	_, found, err = registry.Resolve(ctx, "dynamic")
+	require.False(t, found)
+	require.ErrorIs(t, err, resolverError)
 }

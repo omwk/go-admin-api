@@ -25,6 +25,9 @@ type endpointRow struct {
 	PaginationMode string
 	CursorPath     string
 	OffsetParam    string
+	Resource       *string
+	ItemsPath      string
+	ExternalIDPath string
 	Status         string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -35,10 +38,34 @@ func endpointFromRow(r endpointRow) (integration.Endpoint, error) {
 	if err := json.Unmarshal(r.Parameters, &params); err != nil {
 		return integration.Endpoint{}, integration.ErrUnavailable()
 	}
-	return integration.Endpoint{ID: r.ID, IntegrationID: r.IntegrationID, Code: r.Code, Name: r.Name, Method: r.Method, Path: r.Path, Parameters: params, BodyTemplate: r.BodyTemplate, ResponseSample: r.ResponseSample, PaginationMode: r.PaginationMode, CursorPath: r.CursorPath, OffsetParam: r.OffsetParam, Status: r.Status, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, nil
+	var resource string
+	if r.Resource != nil {
+		resource = *r.Resource
+	}
+	return integration.Endpoint{
+		ID: r.ID, IntegrationID: r.IntegrationID, Code: r.Code, Name: r.Name, Method: r.Method, Path: r.Path,
+		Parameters: params, BodyTemplate: r.BodyTemplate, ResponseSample: r.ResponseSample, PaginationMode: r.PaginationMode,
+		CursorPath: r.CursorPath, OffsetParam: r.OffsetParam, Resource: resource, ItemsPath: r.ItemsPath, ExternalIDPath: r.ExternalIDPath,
+		Status: r.Status, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	}, nil
 }
 
-const endpointColumns = "id,tenant_id,integration_id,code,name,method,path,parameters,body_template,response_sample,pagination_mode,cursor_path,offset_param,status,created_at,updated_at"
+const endpointColumns = "id,tenant_id,integration_id,code,name,method,path,parameters,body_template,response_sample,pagination_mode,cursor_path,offset_param,resource,items_path,external_id_path,status,created_at,updated_at"
+
+// SyncEndpoints loads only enabled synchronization endpoints and their executable configuration.
+func (s *integrationStore) SyncEndpoints(ctx context.Context, tenant, id int64) ([]integration.Endpoint, error) {
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	var rows []endpointRow
+	const columns = "id,integration_id,code,method,path,parameters,body_template,pagination_mode,cursor_path,offset_param,resource,items_path,external_id_path,status"
+	err := q.Table("integration_endpoint").Select(columns).
+		Where("tenant_id=? AND integration_id=? AND status='active' AND resource IS NOT NULL", tenant, id).
+		Order("resource").Find(&rows).Error
+	if err != nil {
+		return nil, integrationDBError(err)
+	}
+	return integrationEndpoints(rows)
+}
 
 func (s *integrationStore) ListEndpoints(ctx context.Context, tenant, id int64) ([]integration.Endpoint, error) {
 	q, c := s.database.WithContext(ctx)
@@ -48,12 +75,17 @@ func (s *integrationStore) ListEndpoints(ctx context.Context, tenant, id int64) 
 	if err != nil {
 		return nil, integrationDBError(err)
 	}
+	return integrationEndpoints(rows)
+}
+
+func integrationEndpoints(rows []endpointRow) ([]integration.Endpoint, error) {
 	out := make([]integration.Endpoint, len(rows))
 	for i, r := range rows {
-		out[i], err = endpointFromRow(r)
+		endpoint, err := endpointFromRow(r)
 		if err != nil {
 			return nil, err
 		}
+		out[i] = endpoint
 	}
 	return out, nil
 }
@@ -78,6 +110,10 @@ func (s *integrationStore) SaveEndpoint(ctx context.Context, tenant, id, eid int
 		return integration.Endpoint{}, integration.ErrInvalid()
 	}
 	row := endpointRow{TenantID: tenant, IntegrationID: id, Code: in.Code, Name: in.Name, Method: in.Method, Path: in.Path, Parameters: params, BodyTemplate: in.BodyTemplate, ResponseSample: in.ResponseSample, PaginationMode: in.PaginationMode, CursorPath: in.CursorPath, OffsetParam: in.OffsetParam, Status: in.Status}
+	row.ItemsPath, row.ExternalIDPath = in.ItemsPath, in.ExternalIDPath
+	if in.Resource != "" {
+		row.Resource = &in.Resource
+	}
 	if row.Status == "" {
 		row.Status = "active"
 	}
@@ -87,7 +123,12 @@ func (s *integrationStore) SaveEndpoint(ctx context.Context, tenant, id, eid int
 	if eid == 0 {
 		err = q.Table("integration_endpoint").Create(&row).Error
 	} else {
-		result := q.Table("integration_endpoint").Where("tenant_id=? AND integration_id=? AND id=? AND status<>'deleted'", tenant, id, eid).Updates(map[string]any{"code": row.Code, "name": row.Name, "method": row.Method, "path": row.Path, "parameters": row.Parameters, "body_template": row.BodyTemplate, "response_sample": row.ResponseSample, "pagination_mode": row.PaginationMode, "cursor_path": row.CursorPath, "offset_param": row.OffsetParam, "status": row.Status, "updated_at": gorm.Expr("now()")})
+		result := q.Table("integration_endpoint").Where("tenant_id=? AND integration_id=? AND id=? AND status<>'deleted'", tenant, id, eid).Updates(map[string]any{
+			"code": row.Code, "name": row.Name, "method": row.Method, "path": row.Path, "parameters": row.Parameters,
+			"body_template": row.BodyTemplate, "response_sample": row.ResponseSample, "pagination_mode": row.PaginationMode,
+			"cursor_path": row.CursorPath, "offset_param": row.OffsetParam, "resource": row.Resource,
+			"items_path": row.ItemsPath, "external_id_path": row.ExternalIDPath, "status": row.Status, "updated_at": gorm.Expr("now()"),
+		})
 		if e := endpointMutationError(result); e != nil {
 			return integration.Endpoint{}, e
 		}

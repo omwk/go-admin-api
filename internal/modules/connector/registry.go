@@ -1,15 +1,29 @@
 package connector
 
 import (
+	"context"
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 )
 
-// Registry stores immutable platform adapters.
+// IntegrationPrefix marks platform codes backed by an integration definition.
+const IntegrationPrefix = "integration:"
+
+// IsIntegration reports whether a platform code belongs to an integration.
+func IsIntegration(code string) bool { return strings.HasPrefix(code, IntegrationPrefix) }
+
+// Resolver looks up a platform for the current context on a static miss.
+type Resolver interface {
+	Resolve(context.Context, string) (Platform, bool, error)
+}
+
+// Registry stores static adapters and an optional dynamic resolver.
 type Registry struct {
 	mu    sync.RWMutex
 	items map[string]Platform
+	next  Resolver
 }
 
 // NewRegistry creates an empty adapter registry.
@@ -35,6 +49,25 @@ func (r *Registry) Get(code string) (Platform, bool) {
 	defer r.mu.RUnlock()
 	platform, ok := r.items[code]
 	return platform, ok
+}
+
+// WithResolver installs the dynamic resolver used by Resolve.
+func (r *Registry) WithResolver(next Resolver) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.next = next
+}
+
+// Resolve looks up a static adapter first and calls the resolver without holding the lock.
+func (r *Registry) Resolve(ctx context.Context, code string) (Platform, bool, error) {
+	r.mu.RLock()
+	platform, ok := r.items[code]
+	next := r.next
+	r.mu.RUnlock()
+	if ok || next == nil {
+		return platform, ok, nil
+	}
+	return next.Resolve(ctx, code)
 }
 
 // List returns platform codes in deterministic order.

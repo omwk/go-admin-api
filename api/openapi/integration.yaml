@@ -115,7 +115,7 @@ paths:
       responses:
         '201': {description: Created endpoint}
         '400': {description: Invalid endpoint definition}
-        '409': {description: Duplicate endpoint code}
+        '409': {description: Duplicate endpoint code or enabled resource}
   /api/v1/admin/integrations/{id}/endpoints/{eid}:
     parameters:
       - {$ref: '#/components/parameters/IntegrationID'}
@@ -138,7 +138,7 @@ paths:
         '200': {description: Updated endpoint}
         '400': {description: Invalid endpoint definition}
         '404': {description: Endpoint not found}
-        '409': {description: Duplicate endpoint code}
+        '409': {description: Duplicate endpoint code or enabled resource}
     delete:
       operationId: deleteIntegrationEndpoint
       x-permission: integration:manage
@@ -236,6 +236,9 @@ components:
         pagination_mode: {type: string, enum: [none, cursor, offset]}
         cursor_path: {type: string}
         offset_param: {type: string}
+        resource: {type: string, enum: ['', product, order, inventory, category]}
+        items_path: {type: string, description: Dot-separated path to the records array. Defaults to data when empty.}
+        external_id_path: {type: string, description: Dot-separated path to the external ID within a record.}
         status: {type: string, enum: [active, disabled]}
     Parameter:
       type: object

@@ -49,6 +49,9 @@ func (s *Service) Create(ctx context.Context, actor Actor, input Input) (View, e
 				return err
 			}
 		}
+		if err := s.store.SyncPlatform(tx, actor.TenantID, row.ID); err != nil {
+			return err
+		}
 		return s.store.Audit(tx, event(actor, row.ID, "integration.create", nil, safeSnapshot(row)))
 	})
 	if err != nil {
@@ -138,6 +141,9 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, update Upda
 			if err := s.store.Audit(tx, event(actor, id, "integration.credential.update", nil, map[string]any{"auth_type": authType})); err != nil {
 				return err
 			}
+		}
+		if err := s.store.SyncPlatform(tx, actor.TenantID, id); err != nil {
+			return err
 		}
 		return s.store.Audit(tx, event(actor, id, "integration.update", safeSnapshot(before), safeSnapshot(row)))
 	})
@@ -234,6 +240,9 @@ func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {
 			return ErrEndpointConflict()
 		}
 		if err := s.store.SoftDelete(tx, actor.TenantID, id); err != nil {
+			return err
+		}
+		if err := s.store.SyncPlatform(tx, actor.TenantID, id); err != nil {
 			return err
 		}
 		return s.store.Audit(tx, event(actor, id, "integration.delete", safeSnapshot(row), nil))
