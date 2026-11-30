@@ -10,6 +10,7 @@ import (
 	"github.com/omwk/go-admin-api/internal/kernel/idem"
 	"github.com/omwk/go-admin-api/internal/kernel/logger"
 	"github.com/omwk/go-admin-api/internal/kernel/outbox"
+	"github.com/omwk/go-admin-api/internal/modules/connector"
 	identityscope "github.com/omwk/go-admin-api/internal/modules/identity/scope"
 	"github.com/omwk/go-admin-api/internal/modules/sync/repo"
 	"gorm.io/gorm"
@@ -198,7 +199,13 @@ func (s *syncEngineStore) DeferRun(ctx context.Context, run repo.Run, code strin
 			return err
 		}
 		if code == "credential_expired" {
-			return s.blockCredential(ctx, q, current, a)
+			job, err := s.ResolveJob(ctx, a.JobID())
+			if err != nil {
+				return err
+			}
+			if !connector.IsIntegration(job.PlatformCode) {
+				return s.blockCredential(ctx, q, current, a)
+			}
 		}
 		current.Stats.Retries++
 		current.Stats.CycleFailed = true

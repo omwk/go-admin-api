@@ -99,7 +99,7 @@ func (o *Orchestrator) execute(ctx context.Context, jobID, runID int64) error {
 	if err != nil {
 		return err
 	}
-	if work.Job.Resource == string(connector.ResourceOrder) && work.Run.Stats.ReplayID == 0 {
+	if work.Job.Resource == string(connector.ResourceOrder) && work.Run.Stats.ReplayID == 0 && !connector.IsIntegration(work.Job.PlatformCode) {
 		if o.deps.Order == nil {
 			return errors.New("order acquisition port is required")
 		}
@@ -128,7 +128,7 @@ func (o *Orchestrator) execute(ctx context.Context, jobID, runID int64) error {
 		fetchCursor := cursor.Value
 		// A new page-mode cycle starts at its first page. Keep the previous
 		// checkpoint intact until that page commits; continuations retain theirs.
-		if work.Run.Stats.Fetched == 0 {
+		if firstFetch(work) {
 			fetchCursor = ""
 		}
 		result, err := o.deps.Fetch(pageCtx, work, fetchCursor)
@@ -154,6 +154,15 @@ func (o *Orchestrator) execute(ctx context.Context, jobID, runID int64) error {
 			return nil
 		}
 	}
+}
+
+func firstFetch(work repo.Work) bool {
+	if connector.IsIntegration(work.Job.PlatformCode) {
+		// A non-empty upstream page may contain only records without external IDs.
+		// Retries advance the sequence but only a committed page resets the retries.
+		return work.Run.Stats.Sequence == work.Run.Stats.Retries
+	}
+	return work.Run.Stats.Fetched == 0
 }
 
 func (o *Orchestrator) prepare(ctx context.Context, work repo.Work, items []connector.FetchItem) ([]repo.Disposition, error) {

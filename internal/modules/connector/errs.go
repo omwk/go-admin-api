@@ -9,6 +9,7 @@ const (
 	ErrAuthExpired    ErrKind = "auth_expired"
 	ErrRateLimited    ErrKind = "rate_limited"
 	ErrUnavailable    ErrKind = "unavailable"
+	ErrUpstream       ErrKind = "upstream"
 	ErrInvalidRequest ErrKind = "invalid_request"
 )
 

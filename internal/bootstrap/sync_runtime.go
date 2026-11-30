@@ -18,6 +18,7 @@ import (
 	"github.com/omwk/go-admin-api/internal/modules/connector/platforms/shopee"
 	"github.com/omwk/go-admin-api/internal/modules/identity"
 	"github.com/omwk/go-admin-api/internal/modules/ingestion"
+	"github.com/omwk/go-admin-api/internal/modules/integration"
 	"github.com/omwk/go-admin-api/internal/modules/order"
 	"github.com/omwk/go-admin-api/internal/modules/shop"
 	syncmodule "github.com/omwk/go-admin-api/internal/modules/sync"
@@ -49,6 +50,11 @@ func newSyncRuntime(database *db.DB, shared *cache.Cache, cfg *config.Config) (*
 		return nil, nil, err
 	}
 	platforms := connector.NewRegistry()
+	resolver, err := integration.NewService(&integrationStore{database: database}, sealer, cfg.App.Env == "dev" || cfg.App.Env == "test", time.Now)
+	if err != nil {
+		return nil, nil, err
+	}
+	platforms.WithResolver(resolver)
 	if err := platforms.Register(mock.New("")); err != nil {
 		return nil, nil, err
 	}
@@ -155,10 +161,17 @@ func syncGuard(shared *cache.Cache, settings config.Sync) func(context.Context, 
 
 func syncFetch(store *syncEngineStore, shared *cache.Cache, credentials shop.CredentialUsePort, platforms *connector.Registry) func(context.Context, repo.Work, string) (connector.FetchResult, error) {
 	return func(ctx context.Context, work repo.Work, cursor string) (connector.FetchResult, error) {
-		if _, err := store.capability(ctx, "credential.use"); err != nil {
+		access, err := store.capability(ctx, "credential.use")
+		if err != nil {
 			return connector.FetchResult{}, err
 		}
-		platform, ok := platforms.Get(work.Job.PlatformCode)
+		if access.TenantID() != work.Job.TenantID {
+			return connector.FetchResult{}, syncDenied()
+		}
+		platform, ok, err := platforms.Resolve(ctx, work.Job.PlatformCode)
+		if err != nil {
+			return connector.FetchResult{}, err
+		}
 		if !ok {
 			return connector.FetchResult{}, &connector.PlatformError{Kind: connector.ErrInvalidRequest}
 		}
@@ -170,22 +183,22 @@ func syncFetch(store *syncEngineStore, shared *cache.Cache, credentials shop.Cre
 		if !allowed {
 			return connector.FetchResult{}, &connector.PlatformError{Kind: connector.ErrRateLimited, RetryAfterSeconds: int(math.Ceil(retry.Seconds()))}
 		}
-		credential, err := credentials.UseCredential(ctx, work.Access)
-		if err != nil {
-			var app *errs.AppError
-			if errors.As(err, &app) && (app.Code == 30101 || app.Code == errs.ErrNotFound || app.Code == 30302 || app.Code == 30303) {
-				return connector.FetchResult{}, &connector.PlatformError{Kind: connector.ErrAuthExpired}
+		var credential connector.Credential
+		if !connector.IsIntegration(work.Job.PlatformCode) {
+			credential, err = syncShopCredential(ctx, credentials, work)
+			if err != nil {
+				return connector.FetchResult{}, err
 			}
-			return connector.FetchResult{}, err
+			defer func() {
+				for _, value := range credential.Values {
+					clear(value)
+				}
+			}()
+			fetchCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			ctx = fetchCtx
 		}
-		defer func() {
-			for _, value := range credential.Values {
-				clear(value)
-			}
-		}()
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		result, err := platform.Fetch(ctx, connector.Credential{Kind: credential.Kind, Values: credential.Values}, connector.FetchRequest{Resource: connector.ResourceType(work.Job.Resource), Cursor: cursor, PageSize: work.Job.PageSize})
+		result, err := platform.Fetch(ctx, credential, connector.FetchRequest{Resource: connector.ResourceType(work.Job.Resource), Cursor: cursor, PageSize: work.Job.PageSize})
 		var failure *connector.PlatformError
 		if errors.As(err, &failure) && failure.Kind == connector.ErrRateLimited {
 			if deferErr := shared.DeferBucket(ctx, key, time.Duration(max(1, failure.RetryAfterSeconds))*time.Second); deferErr != nil {
@@ -194,4 +207,13 @@ func syncFetch(store *syncEngineStore, shared *cache.Cache, credentials shop.Cre
 		}
 		return result, err
 	}
+}
+
+func syncShopCredential(ctx context.Context, credentials shop.CredentialUsePort, work repo.Work) (connector.Credential, error) {
+	credential, err := credentials.UseCredential(ctx, work.Access)
+	var app *errs.AppError
+	if errors.As(err, &app) && (app.Code == 30101 || app.Code == errs.ErrNotFound || app.Code == 30302 || app.Code == 30303) {
+		return connector.Credential{}, &connector.PlatformError{Kind: connector.ErrAuthExpired}
+	}
+	return connector.Credential{Kind: credential.Kind, Values: credential.Values}, err
 }

@@ -38,6 +38,14 @@
 
 6) 端点表当前列（BE-IDN-037）
    无 resource / items_path / external_id_path
+
+7) platform.auth_type 约束（000004_shop_init.up.sql:7）
+   CHECK (auth_type IN ('oauth2','api_key','cookie','session'))
+   → 接入的 none/bearer/basic/oauth2_client 无法写入
+
+8) 代码侧是否校验 platform.auth_type
+   kernel/crypto/aad.go:21 的白名单只用于「店铺凭据 AAD」，不校验 platform 行
+   → 扩展数据库约束即可，无需改 Go 校验
 ```
 
 结论：三期不是「加一个适配器」，要动 **四处**：平台解析、凭据来源、店铺绑定、端点与同步资源的映射。
@@ -47,7 +55,7 @@
 | 问题 | 决定 |
 |---|---|
 | 平台标识 | `platform.code = "integration:<id>"` |
-| 分页终止 | 无下一游标或空页即停；**另加 max_pages=100 保险** |
+| 分页终止 | 无下一游标或空页即停；重复游标由 orchestrator 终止；单次执行沿用 `Job.MaxPages` |
 | 平台记录 | 接入定义创建时**自动建** platform 行；删除接入时置 `disabled`，不物理删 |
 | 凭据 | 接入级凭据（integration 表），不走 `shop_credential` |
 
@@ -70,7 +78,33 @@ CREATE UNIQUE INDEX integration_endpoint_resource
 - `items_path` 为空时默认 `data`
 - 端点删除/停用后释放资源占用
 
+| 接口 | 同步字段 |
+|---|---|
+| `POST /api/v1/admin/integrations/{id}/endpoints`、`PUT /api/v1/admin/integrations/{id}/endpoints/{eid}` | 接收可选的 `resource`、`items_path`、`external_id_path`；启用资源冲突返回 409 |
+| `GET /api/v1/admin/integrations/{id}/endpoints`、`GET /api/v1/admin/integrations/{id}/endpoints/{eid}` | 返回已配置的同步字段 |
+
 ### 2.2 平台记录自动维护
+
+迁移 000044 同时扩展认证类型约束（`platform.auth_type` 是元数据，无代码校验）：
+
+```sql
+ALTER TABLE platform DROP CONSTRAINT platform_auth_type_check;
+ALTER TABLE platform ADD CONSTRAINT platform_auth_type_check
+  CHECK (auth_type IN ('oauth2','oauth2_client','api_key','bearer','basic','cookie','session','none'));
+```
+
+down：
+
+```sql
+UPDATE platform SET auth_type='api_key'
+ WHERE auth_type NOT IN ('oauth2','api_key','cookie','session');
+ALTER TABLE platform DROP CONSTRAINT platform_auth_type_check;
+ALTER TABLE platform ADD CONSTRAINT platform_auth_type_check
+  CHECK (auth_type IN ('oauth2','api_key','cookie','session'));
+```
+
+> down 必须先把新类型归一为 `api_key`，否则恢复旧约束会失败。
+> `integration:` 平台行保留（店铺可能仍引用），只是认证类型字段归一。
 
 接入创建时：
 
@@ -147,7 +181,7 @@ Fetch 流程：
    - `cursor_path` 有值且非空 → `NextCursor`
    - 否则 `HasMore=false`
    - 空数组 → `HasMore=false`
-7. `max_pages`：由调用方（sync job options）传入，默认 100；超过 → `ErrInvalidRequest`，避免死循环
+7. orchestrator 负责检测重复游标并以 `invalid_cursor` 结束，单次执行在 `Job.MaxPages` 内让出
 
 错误映射（复用 `connector.PlatformError`）：
 
@@ -174,7 +208,7 @@ Fetch 流程：
 | 5 | 游标分页 | 两页数据，第一页 HasMore=true 且 NextCursor 正确，第二页结束 |
 | 6 | offset 分页 | 页码递增，末页停止 |
 | 7 | 空页 | 返回空数组 → HasMore=false，不报错 |
-| 8 | 上限 | 服务端永远返回游标 → 第 101 页报错，不死循环 |
+| 8 | 重复游标与分页上限 | 服务端持续返回相同的下一游标，运行以 `invalid_cursor` 结束，每次执行页数不超过 `Job.MaxPages` |
 | 9 | 认证 | 适配器按接入凭据发送；未配置凭据 → ErrAuthExpired |
 | 10 | 错误映射 | 401/429/500 分别映射到对应 Kind |
 | 11 | 凭据隔离 | 接入型店铺不调用 shop_credential；代码适配器仍走原路径 |
@@ -183,6 +217,8 @@ Fetch 流程：
 | 14 | 平台停用 | 删除接入后 platform.status=disabled，既有 shop 仍可查 |
 | 15 | 租户隔离 | 其他租户的 `integration:<id>` 不可解析 |
 | 16 | 全量 | `verify` 通过 |
+| 17 | 平台认证类型 | 用 bearer 认证创建接入，平台行保存 `auth_type='bearer'` |
+| 18 | 迁移往返 | 存在 bearer 平台行时成功执行 44 → 43 → 44，回滚时认证类型归一为 `api_key`，平台行 ID 保留 |
 
 ## 4. 不做
 
@@ -195,7 +231,7 @@ Fetch 流程：
 ```
 实现 docs/tasks/BE-IDN-038-integration-sync.md。
 
-分支：feat/be-idn-038-integration-sync（从最新 main 9b9b8be 开）
+分支：feat/be-idn-038-integration-sync（从 ccbd805 开）
 
 必读：本卡 §0 事实核对、docs/design/integration-design.md §6、
 internal/modules/connector/（types/registry）、
@@ -209,8 +245,8 @@ internal/kernel/netguard/
 2. 接入创建/更新/删除时维护 platform 行
 3. Registry 增加 Resolver 与 Resolve（Get 不变）
 4. syncFetch 改用 Resolve；integration: 前缀跳过 shop_credential
-5. integration 模块新增 SyncAdapter（分页/认证/错误映射/上限）
-6. 测试：httptest 覆盖两页游标、空页、上限、错误映射、SSRF、端到端落库
+5. integration 模块新增 SyncAdapter（分页/认证/错误映射）
+6. 测试覆盖两页游标、offset、空页、重复游标、单次执行页数上限、错误映射、SSRF 和端到端落库
 
 约束：
 - 不改现有代码适配器（shopee/mock）行为
@@ -218,9 +254,9 @@ internal/kernel/netguard/
 - 错误与日志不含查询值与请求头
 - 不新增第三方依赖
 
-验收按卡片 §3 十六条逐条贴证据：
+验收按卡片 §3 逐条贴证据：
 - 第 5、6 条贴两页请求的 URL（脱敏）与结果条数
-- 第 8 条贴第 101 页的报错
+- 第 8 条贴重复游标的终止状态与每次执行的请求数
 - 第 13 条贴 sync_run 与订单表计数
 完成后停下报告，不要做前端。
 ```

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/omwk/go-admin-api/internal/modules/connector"
 )
 
 // Parameter describes a value accepted by a configured endpoint.
@@ -27,6 +29,9 @@ type EndpointInput struct {
 	PaginationMode string          `json:"pagination_mode"`
 	CursorPath     string          `json:"cursor_path"`
 	OffsetParam    string          `json:"offset_param"`
+	Resource       string          `json:"resource"`
+	ItemsPath      string          `json:"items_path"`
+	ExternalIDPath string          `json:"external_id_path"`
 	Status         string          `json:"status"`
 }
 
@@ -44,6 +49,9 @@ type Endpoint struct {
 	PaginationMode string          `json:"pagination_mode"`
 	CursorPath     string          `json:"cursor_path,omitempty"`
 	OffsetParam    string          `json:"offset_param,omitempty"`
+	Resource       string          `json:"resource,omitempty"`
+	ItemsPath      string          `json:"items_path,omitempty"`
+	ExternalIDPath string          `json:"external_id_path,omitempty"`
 	Status         string          `json:"status"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
@@ -131,18 +139,26 @@ func (s *Service) SaveEndpoint(ctx context.Context, actor Actor, integrationID, 
 	if !ok {
 		return Endpoint{}, unavailable()
 	}
-	if _, err := s.get(ctx, actor, integrationID); err != nil {
-		return Endpoint{}, err
-	}
-	out, err := repo.SaveEndpoint(ctx, actor.TenantID, integrationID, endpointID, input)
-	if err != nil {
-		return Endpoint{}, err
-	}
 	action := "integration.endpoint.create"
 	if endpointID > 0 {
 		action = "integration.endpoint.update"
 	}
-	if err := s.store.Audit(ctx, event(actor, out.ID, action, nil, map[string]any{"integration_id": integrationID, "code": out.Code})); err != nil {
+	var out Endpoint
+	err := s.store.Transaction(ctx, func(tx context.Context) error {
+		if _, err := s.store.Lock(tx, actor.TenantID, integrationID); err != nil {
+			return err
+		}
+		var err error
+		out, err = repo.SaveEndpoint(tx, actor.TenantID, integrationID, endpointID, input)
+		if err != nil {
+			return err
+		}
+		if err := s.store.SyncPlatform(tx, actor.TenantID, integrationID); err != nil {
+			return err
+		}
+		return s.store.Audit(tx, event(actor, out.ID, action, nil, map[string]any{"integration_id": integrationID, "code": out.Code}))
+	})
+	if err != nil {
 		return Endpoint{}, err
 	}
 	return out, nil
@@ -169,17 +185,25 @@ func (s *Service) GetEndpoint(ctx context.Context, actor Actor, id, eid int64) (
 	return repo.GetEndpoint(ctx, actor.TenantID, id, eid)
 }
 func (s *Service) DeleteEndpoint(ctx context.Context, actor Actor, id, eid int64) error {
-	if _, err := s.get(ctx, actor, id); err != nil {
-		return err
+	if s.validateActor(actor) != nil || id <= 0 {
+		return invalid()
 	}
 	repo, ok := s.store.(EndpointRepository)
 	if !ok {
 		return unavailable()
 	}
-	if err := repo.DeleteEndpoint(ctx, actor.TenantID, id, eid); err != nil {
-		return err
-	}
-	return s.store.Audit(ctx, event(actor, eid, "integration.endpoint.delete", nil, map[string]any{"integration_id": id}))
+	return s.store.Transaction(ctx, func(tx context.Context) error {
+		if _, err := s.store.Lock(tx, actor.TenantID, id); err != nil {
+			return err
+		}
+		if err := repo.DeleteEndpoint(tx, actor.TenantID, id, eid); err != nil {
+			return err
+		}
+		if err := s.store.SyncPlatform(tx, actor.TenantID, id); err != nil {
+			return err
+		}
+		return s.store.Audit(tx, event(actor, eid, "integration.endpoint.delete", nil, map[string]any{"integration_id": id}))
+	})
 }
 
 // ListCalls returns tenant-scoped logs with bounded date and page ranges.
@@ -215,6 +239,9 @@ func (s *Service) ListCalls(ctx context.Context, actor Actor, f CallFilter) (Cal
 }
 
 func validateEndpoint(in EndpointInput) error {
+	if !validEndpointResource(in.Resource) {
+		return invalid()
+	}
 	if strings.TrimSpace(in.Code) == "" || len(in.Code) > 100 || strings.TrimSpace(in.Name) == "" || len(in.Name) > 200 || !strings.HasPrefix(in.Path, "/") || len(in.Path) > 2048 {
 		return invalid()
 	}
@@ -264,6 +291,15 @@ func validateEndpoint(in EndpointInput) error {
 		return invalid()
 	}
 	return nil
+}
+
+func validEndpointResource(resource string) bool {
+	switch connector.ResourceType(resource) {
+	case "", connector.ResourceProduct, connector.ResourceOrder, connector.ResourceInventory, connector.ResourceCategory:
+		return true
+	default:
+		return false
+	}
 }
 
 func validPathParameters(path string, parameters []Parameter) bool {
