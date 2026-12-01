@@ -155,6 +155,10 @@ PUT /sync-jobs/{id}
 - 跨租户 → 404
 - 审计 `sync.job.update`（**先登记 audit-events.md**）
 
+| 接口 | 权限 | 请求 | 成功 |
+|---|---|---|---|
+| `PUT /api/v1/admin/sync-jobs/{id}` | `sync:job:run` | `enabled` 必填，`cron` / `options` 可选 | 200，任务详情 |
+
 ### 2.4 手动运行
 
 - `POST /sync-jobs/{id}/run` 对 `enabled=false` 的任务**仍然可用**（手动触发不等于调度）

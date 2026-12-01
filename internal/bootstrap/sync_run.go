@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/omwk/go-admin-api/internal/kernel/errs"
 	"github.com/omwk/go-admin-api/internal/kernel/idem"
 	"github.com/omwk/go-admin-api/internal/kernel/logger"
 	"github.com/omwk/go-admin-api/internal/kernel/outbox"
@@ -26,14 +27,10 @@ func (s *syncEngineStore) CreateRun(ctx context.Context, start repo.Start) (repo
 	}
 	var run repo.Run
 	err := s.database.Transaction(ctx, func(ctx context.Context) error {
-		job, err := s.ResolveJob(ctx, start.JobID)
-		if err != nil {
-			return err
-		}
 		q, cancel := s.database.WithContext(ctx)
 		defer cancel()
-		var lockedID int64
-		if err := q.Table("sync_job").Select("id").Where("tenant_id=? AND id=? AND enabled=true", job.TenantID, job.ID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&lockedID).Error; err != nil {
+		job, err := s.lockStartJob(ctx, q, start)
+		if err != nil {
 			return err
 		}
 		actor, err := s.startActor(ctx, job, start)
@@ -98,6 +95,26 @@ func (s *syncEngineStore) CreateRun(ctx context.Context, start repo.Start) (repo
 	return run, err
 }
 
+func (s *syncEngineStore) lockStartJob(ctx context.Context, q *gorm.DB, start repo.Start) (repo.Job, error) {
+	query := q.Table("sync_job").Select("id").Where("id=?", start.JobID)
+	if start.Trigger != "cron" {
+		a, err := identityscope.From(ctx)
+		if err != nil {
+			return repo.Job{}, err
+		}
+		query = query.Where("tenant_id=?", a.Tenant)
+	}
+	var lockedID int64
+	err := query.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&lockedID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = syncMissing()
+	}
+	if err != nil {
+		return repo.Job{}, err
+	}
+	return s.resolveJob(ctx, lockedID, 0, start.Trigger == "manual")
+}
+
 func (s *syncEngineStore) startActor(ctx context.Context, job repo.Job, start repo.Start) (*int64, error) {
 	if start.Trigger == "cron" {
 		return nil, nil
@@ -120,8 +137,29 @@ func (s *syncEngineStore) startStats(ctx context.Context, job repo.Job, start re
 			return stats, err
 		}
 		stats.MappingVersion = source.MappingVersion
+	} else if isIntegrationOrder(job.PlatformCode, job.Resource) {
+		if err := s.checkStartMapping(ctx, job); err != nil {
+			return stats, err
+		}
 	}
 	return stats, nil
+}
+
+func (s *syncEngineStore) checkStartMapping(ctx context.Context, job repo.Job) error {
+	missing := errs.New(errs.ErrConflict, 409, "该平台缺少 order 映射配置")
+	if job.MappingVersion <= 0 {
+		return missing
+	}
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	program, err := s.jobMapping(q, job, []string{"published"})
+	if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, errJobMappingInvalid) {
+		return missing
+	}
+	if err == nil && program.Resource() != job.Resource {
+		return missing
+	}
+	return err
 }
 
 func (s *syncEngineStore) emitRun(ctx context.Context, run repo.Run, delay time.Duration) error {
@@ -199,7 +237,7 @@ func (s *syncEngineStore) DeferRun(ctx context.Context, run repo.Run, code strin
 			return err
 		}
 		if code == "credential_expired" {
-			job, err := s.ResolveJob(ctx, a.JobID())
+			job, err := s.resolveJob(ctx, a.JobID(), a.RunID(), false)
 			if err != nil {
 				return err
 			}

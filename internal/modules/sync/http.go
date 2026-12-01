@@ -23,6 +23,7 @@ func Routes() []Route {
 	return []Route{
 		{"GET", "/sync-jobs", permission.SyncRunList, "job"},
 		{"GET", "/sync-jobs/:id", permission.SyncRunRead, "job"},
+		{"PUT", "/sync-jobs/:id", permission.SyncJobRun, "job"},
 		{"POST", "/sync-jobs/:id/run", permission.SyncJobRun, ""},
 		{"GET", "/sync-runs", permission.SyncRunList, ""},
 		{"GET", "/sync-runs/:id", permission.SyncRunRead, ""},
@@ -63,6 +64,10 @@ func (s *Management) handle(route Route) gin.HandlerFunc {
 			return
 		}
 		c.Request = c.Request.WithContext(ctx)
+		if route.Method == "PUT" {
+			s.updateJob(c)
+			return
+		}
 		if route.Method == "POST" {
 			s.write(c, route.Kind)
 			return

@@ -97,7 +97,7 @@ func buildSyncRuntime(database *db.DB, shared *cache.Cache, credentials shop.Cre
 		if a.ShopID() != shopID {
 			return ingestion.RawIdentity{}, syncDenied()
 		}
-		job, err := store.ResolveJob(ctx, a.JobID())
+		job, err := store.resolveJob(ctx, a.JobID(), a.RunID(), false)
 		return ingestion.RawIdentity{TenantID: a.TenantID(), PlatformID: job.PlatformID}, err
 	}, sealers...)
 	if err != nil {

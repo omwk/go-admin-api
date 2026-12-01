@@ -43,6 +43,7 @@ var scopeRegistry = sync.OnceValues(func() (*kernelscope.Registry, error) {
 		"SyncAdmin.ListRuns":                              {Policy: "human shop scope including count"},
 		"SyncAdmin.ListJobs":                              {Policy: "human shop scope including count and schedule checkpoints"},
 		"SyncAdmin.ReadJob":                               {Policy: "human shop scope exact schedule and checkpoint"},
+		"SyncAdmin.UpdateJob":                             {Policy: "human shop scope exact integration order schedule with audited update"},
 		"SyncAdmin.ReadRun":                               {Policy: "human shop scope exact run"},
 		"SyncAdmin.ListRecords":                           {Policy: "human shop scope including count"},
 		"SyncAdmin.ReplaySource":                          {Policy: "human shop scope replay metadata"},

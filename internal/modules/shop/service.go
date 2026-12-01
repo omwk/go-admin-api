@@ -218,18 +218,30 @@ func (s *Service) Create(ctx context.Context, actor Actor, req CreateRequest) (V
 	if req.DepartmentID != nil {
 		dept = *req.DepartmentID
 	}
-	if err := s.store.ValidateAssignment(ctx, actor.TenantID, owner, dept); err != nil {
-		return View{}, err
+	var view View
+	create := func(tx context.Context) error {
+		if err := s.store.ValidateAssignment(tx, actor.TenantID, owner, dept); err != nil {
+			return err
+		}
+		row := req.row(actor.TenantID, owner, dept)
+		if err := s.store.CreateShop(tx, &row); err != nil {
+			return err
+		}
+		created, err := s.store.Shop(tx, actor.TenantID, row.ID)
+		if err == nil {
+			view = project(created)
+		}
+		return err
 	}
-	row := req.row(actor.TenantID, owner, dept)
-	if err := s.store.CreateShop(ctx, &row); err != nil {
-		return View{}, err
+	if transactional, ok := s.store.(repo.TransactionalStore); ok {
+		err = transactional.Transaction(ctx, create)
+	} else {
+		err = create(ctx)
 	}
-	created, err := s.store.Shop(ctx, actor.TenantID, row.ID)
 	if err != nil {
 		return View{}, err
 	}
-	return project(created), nil
+	return view, nil
 }
 
 // Update applies a version-checked full update and validates both assignments.
