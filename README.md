@@ -103,16 +103,16 @@ docker start deploy-postgres-1 deploy-redis-1     # 已存在的数据容器
 
 powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 migrate
 powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 seed
-powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 api       # 前台，:8080
+powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 api       # 前台，:18080（与前端 dev 代理一致）
 # 另开一个终端：
 powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 worker    # 同步/通知/缩略图依赖它
 
 # 健康检查需要管理员 JWT（/healthz 受 SystemAuth 保护，匿名请求返回 401）：
-$token = (curl.exe -s -X POST http://127.0.0.1:8080/api/v1/auth/login `
+$token = (curl.exe -s -X POST http://127.0.0.1:18080/api/v1/auth/login `
   -H "Content-Type: application/json" `
   -d '{"tenant":"default","account":"admin","password":"Admin@12345"}' |
   ConvertFrom-Json).data.access_token
-curl.exe -s -H "Authorization: Bearer $token" http://127.0.0.1:8080/healthz
+curl.exe -s -H "Authorization: Bearer $token" http://127.0.0.1:18080/healthz
 ```
 
 `scripts/dev.ps1` 会加载根目录 `.env` 并补齐开发默认值（`CH_REDIS_ADDR`、`CH_APP_ENV`、
@@ -128,7 +128,7 @@ cp configs/config.example.yaml configs/config.local.yaml   # 填数据库/Redis
 docker compose -f deploy/docker-compose.yml up -d          # pg + redis + minio
 set -a && source .env && set +a
 make migrate-up
-make run-api        # :8080
+make run-api        # 默认 :8080；本仓库前端代理指向 :18080，建议 CH_APP_HTTP_ADDR=:18080
 make run-worker     # 消费同步/刷新任务
 curl -s localhost:8080/healthz
 ```

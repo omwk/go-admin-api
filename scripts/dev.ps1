@@ -40,7 +40,7 @@ Get-Content $envFile -Encoding UTF8 | ForEach-Object {
 if (-not $env:CH_DB_DSN -and $env:TEST_DATABASE_URL) { $env:CH_DB_DSN = $env:TEST_DATABASE_URL }
 if (-not $env:CH_REDIS_ADDR) { $env:CH_REDIS_ADDR = '127.0.0.1:16379' }
 if (-not $env:CH_APP_ENV) { $env:CH_APP_ENV = 'dev' }
-if (-not $env:CH_APP_HTTP_ADDR) { $env:CH_APP_HTTP_ADDR = ':8080' }
+if (-not $env:CH_APP_HTTP_ADDR) { $env:CH_APP_HTTP_ADDR = ':18080' }
 
 if (-not $env:CH_DB_DSN) {
     throw 'CH_DB_DSN 为空：请在 .env 写入 CH_DB_DSN 或 TEST_DATABASE_URL。'
