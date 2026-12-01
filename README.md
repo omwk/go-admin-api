@@ -95,9 +95,33 @@
 
 ## 5. 本机快速开始（M0 完成后可用）
 
+Windows（PowerShell 5.1，无需 pwsh）：
+
+```powershell
+docker start deploy-postgres-1 deploy-redis-1     # 已存在的数据容器
+# 首次或需要更新镜像时改用：docker compose -f deploy/docker-compose.yml up -d
+
+powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 migrate
+powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 seed
+powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 api       # 前台，:8080
+# 另开一个终端：
+powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 worker    # 同步/通知/缩略图依赖它
+
+curl.exe -s http://127.0.0.1:8080/healthz
+```
+
+`scripts/dev.ps1` 会加载根目录 `.env` 并补齐开发默认值（`CH_REDIS_ADDR`、`CH_APP_ENV`、
+`CH_APP_HTTP_ADDR`），因此不需要手工 export。缺少 `CH_DB_DSN` 时会直接报错并提示。
+
+> 应用与 Make **不会自动加载 `.env`**；直接 `go run ./cmd/api` 会报
+> `db.dsn is required`，这是预期行为，不是故障。
+
+类 Unix 环境：
+
 ```bash
 cp configs/config.example.yaml configs/config.local.yaml   # 填数据库/Redis
 docker compose -f deploy/docker-compose.yml up -d          # pg + redis + minio
+set -a && source .env && set +a
 make migrate-up
 make run-api        # :8080
 make run-worker     # 消费同步/刷新任务
