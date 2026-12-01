@@ -192,6 +192,7 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 | `BE-IDN-042-standard-sync.md` | 新增 | SYN | 已合并 #85 | 标准电商 JSON：自动建任务与映射模板 |
 | `BE-IDN-043-endpoint-example.md` | 修复 | SYN | **待实现** | 端点参数示例字段与校验错误信息 |
 | `FE-023.md` | 新增 | SYN | **待实现**（依赖 043） | 参数说明、路径派生与样例抓取 |
+| `FE-024.md` | 新增 | SYN | **待实现** | 从 curl 导入端点 |
 | `FE-IDN-020.md` | 新增 | GWY | 已合并 #30 | API 网关控制台 |
 | `BE-IDN-020-email-change.md` | 修复 | IDN | 已合并 #63 | 邮箱变更验证 |
 | `FE-IDN-002.md` | 新增 | IDN | 已合并 #12 | 注册开关设置与注册页 |
