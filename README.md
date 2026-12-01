@@ -107,7 +107,12 @@ powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 api       # 前台，:8
 # 另开一个终端：
 powershell -ExecutionPolicy Bypass -File scripts/dev.ps1 worker    # 同步/通知/缩略图依赖它
 
-curl.exe -s http://127.0.0.1:8080/healthz
+# 健康检查需要管理员 JWT（/healthz 受 SystemAuth 保护，匿名请求返回 401）：
+$token = (curl.exe -s -X POST http://127.0.0.1:8080/api/v1/auth/login `
+  -H "Content-Type: application/json" `
+  -d '{"tenant":"default","account":"admin","password":"Admin@12345"}' |
+  ConvertFrom-Json).data.access_token
+curl.exe -s -H "Authorization: Bearer $token" http://127.0.0.1:8080/healthz
 ```
 
 `scripts/dev.ps1` 会加载根目录 `.env` 并补齐开发默认值（`CH_REDIS_ADDR`、`CH_APP_ENV`、
