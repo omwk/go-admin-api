@@ -3,18 +3,17 @@ package integration
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
-
-	"github.com/omwk/go-admin-api/internal/modules/connector"
 )
 
 // Parameter describes a value accepted by a configured endpoint.
 type Parameter struct {
-	Name     string `json:"name"`
-	In       string `json:"in"`
-	Required bool   `json:"required"`
-	Type     string `json:"type"`
+	Name        string `json:"name"`
+	In          string `json:"in"`
+	Required    bool   `json:"required"`
+	Type        string `json:"type"`
+	Example     string `json:"example,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // EndpointInput defines a fixed request shape and its declared parameters.
@@ -132,8 +131,12 @@ type DebugResult struct {
 }
 
 func (s *Service) SaveEndpoint(ctx context.Context, actor Actor, integrationID, endpointID int64, input EndpointInput) (Endpoint, error) {
-	if s.validateActor(actor) != nil || integrationID <= 0 || endpointID < 0 || validateEndpoint(input) != nil {
+	if s.validateActor(actor) != nil || integrationID <= 0 || endpointID < 0 {
 		return Endpoint{}, invalid()
+	}
+	input.BodyTemplate = normalizeTemplate(input.BodyTemplate)
+	if err := validateEndpoint(input); err != nil {
+		return Endpoint{}, err
 	}
 	repo, ok := s.store.(EndpointRepository)
 	if !ok {
@@ -236,128 +239,4 @@ func (s *Service) ListCalls(ctx context.Context, actor Actor, f CallFilter) (Cal
 	}
 	f.TenantID = actor.TenantID
 	return repo.ListCalls(ctx, f)
-}
-
-func validateEndpoint(in EndpointInput) error {
-	if !validEndpointResource(in.Resource) {
-		return invalid()
-	}
-	if strings.TrimSpace(in.Code) == "" || len(in.Code) > 100 || strings.TrimSpace(in.Name) == "" || len(in.Name) > 200 || !strings.HasPrefix(in.Path, "/") || len(in.Path) > 2048 {
-		return invalid()
-	}
-	if strings.ContainsAny(in.Path, "?#\\") {
-		return invalid()
-	}
-	switch in.Method {
-	case "GET", "POST", "PUT", "PATCH", "DELETE":
-	default:
-		return invalid()
-	}
-	if in.Status == "" {
-		in.Status = "active"
-	}
-	if in.Status != "active" && in.Status != "disabled" {
-		return invalid()
-	}
-	if in.PaginationMode != "" && in.PaginationMode != "none" && in.PaginationMode != "cursor" && in.PaginationMode != "offset" {
-		return invalid()
-	}
-	seen := map[string]bool{}
-	for _, p := range in.Parameters {
-		if p.Name == "" || seen[p.Name] || (p.In != "path" && p.In != "query" && p.In != "body") || (p.Type != "string" && p.Type != "number" && p.Type != "integer" && p.Type != "boolean") {
-			return invalid()
-		}
-		seen[p.Name] = true
-	}
-	if len(in.BodyTemplate) > 0 && !json.Valid(in.BodyTemplate) {
-		return invalid()
-	}
-	if len(in.BodyTemplate) > 0 && in.Method != "POST" && in.Method != "PUT" && in.Method != "PATCH" {
-		return invalid()
-	}
-	for _, p := range in.Parameters {
-		if p.In == "path" && !strings.Contains(in.Path, "{"+p.Name+"}") {
-			return invalid()
-		}
-		if p.In == "body" && !strings.Contains(string(in.BodyTemplate), "{{"+p.Name+"}}") {
-			return invalid()
-		}
-	}
-	if !validPathParameters(in.Path, in.Parameters) {
-		return invalid()
-	}
-	var template any
-	if len(in.BodyTemplate) > 0 && (json.Unmarshal(in.BodyTemplate, &template) != nil || !validBodyTemplate(template, in.Parameters)) {
-		return invalid()
-	}
-	return nil
-}
-
-func validEndpointResource(resource string) bool {
-	switch connector.ResourceType(resource) {
-	case "", connector.ResourceProduct, connector.ResourceOrder, connector.ResourceInventory, connector.ResourceCategory:
-		return true
-	default:
-		return false
-	}
-}
-
-func validPathParameters(path string, parameters []Parameter) bool {
-	for _, p := range parameters {
-		if p.In == "path" && (strings.ContainsAny(p.Name, "{}") || strings.ContainsAny(p.Name, "/?#")) {
-			return false
-		}
-	}
-	for rest := path; strings.Contains(rest, "{"); {
-		start := strings.Index(rest, "{")
-		rest = rest[start+1:]
-		end := strings.Index(rest, "}")
-		if end < 0 {
-			return false
-		}
-		name := rest[:end]
-		found := false
-		for _, p := range parameters {
-			if p.In == "path" && p.Name == name {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-		rest = rest[end+1:]
-	}
-	return !strings.Contains(path, "}") || strings.Count(path, "}") == strings.Count(path, "{")
-}
-
-func validBodyTemplate(node any, parameters []Parameter) bool {
-	switch value := node.(type) {
-	case string:
-		if strings.Contains(value, "{{") || strings.Contains(value, "}}") {
-			if !strings.HasPrefix(value, "{{") || !strings.HasSuffix(value, "}}") || strings.Count(value, "{{") != 1 || strings.Count(value, "}}") != 1 {
-				return false
-			}
-			name := strings.TrimSuffix(strings.TrimPrefix(value, "{{"), "}}")
-			for _, parameter := range parameters {
-				if parameter.Name == name && parameter.In == "body" {
-					return true
-				}
-			}
-			return false
-		}
-	case []any:
-		for _, item := range value {
-			if !validBodyTemplate(item, parameters) {
-				return false
-			}
-		}
-	case map[string]any:
-		for _, item := range value {
-			if !validBodyTemplate(item, parameters) {
-				return false
-			}
-		}
-	}
-	return true
 }
