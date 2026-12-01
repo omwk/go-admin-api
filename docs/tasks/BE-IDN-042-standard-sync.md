@@ -48,16 +48,25 @@
       "external_order_id": "A-1001",
       "order_no": "SO-1001",
       "lifecycle_status": "paid",
-      "fulfillment_status": "unfulfilled",
+      "fulfillment_status": "unshipped",
       "payment_status": "paid",
+      "after_sales_status": "none",
+      "cancel_status": "none",
+      "platform_status": "PAID",
       "currency": "CNY",
       "goods_amount_cents": 12000,
       "shipping_fee_cents": 900,
       "discount_cents": 0,
       "total_amount_cents": 12900,
       "paid_amount_cents": 12900,
+      "refunded_amount_cents": 0,
+      "payment_settled": false,
       "placed_at": "2026-12-01T10:00:00Z",
       "items_complete": true,
+      "items_has_more": false,
+      "items_expected_count": 1,
+      "items_empty_confirmed": false,
+      "allocation_source": "platform",
       "items": [
         {
           "external_item_id": "SKU-1",
@@ -65,6 +74,7 @@
           "currency": "CNY",
           "price_cents": 6000,
           "qty": 2,
+          "discount_cents": 0,
           "amount_cents": 12000
         }
       ]
@@ -74,9 +84,24 @@
 }
 ```
 
+要求（**上游必须显式提供，不做推导或默认值**）：
+
+| 字段 | 说明 |
+|---|---|
+| 五个状态 | `lifecycle_status` / `fulfillment_status` / `payment_status` / `after_sales_status` / `cancel_status`，取值必须在 `order/status.go` 的图内（如 fulfillment 用 `unshipped`，不是 `unfulfilled`） |
+| 六个金额 | goods / shipping / discount / total / paid / **refunded**，单位分 |
+| 结算 | `payment_settled` 布尔 |
+| 明细结构 | `items_complete=true`、`items_has_more=false`、`items_expected_count` **等于 items 长度**、`allocation_source` 固定 `platform` |
+| 明细金额 | 每项必须含 price / qty / **discount** / amount |
+
 - 字段名就是规范名，映射只是 `$.<name>`，**不需要用户理解 JSONPath**
 - 金额单位：**分**（与系统一致）
 - `next` 为空 → 分页结束
+
+> 为什么不做推导：`payment_settled`、`refunded_amount_cents`、`discount_cents`
+> 是业务事实，系统不知道就是不知道；推导或填默认值会把「不确定」写成「确定」。
+> `items_expected_count` 看似可算，但要求上游显式给出能暴露「分页截断导致明细不完整」，
+> 这正是同步系统需要发现的问题。
 
 ## 2. 改动
 
