@@ -35,17 +35,18 @@
 
 ```go
 type Parameter struct {
-    Name     string `json:"name"`
-    In       string `json:"in"`
-    Required bool   `json:"required"`
-    Type     string `json:"type"`
-    Example  string `json:"example,omitempty"`
+    Name        string `json:"name"`
+    In          string `json:"in"`
+    Required    bool   `json:"required"`
+    Type        string `json:"type"`
+    Example     string `json:"example,omitempty"`
+    Description string `json:"description,omitempty"` // ≤200，说明「这个参数是什么」
 }
 ```
 
 - 存库：参数以 JSONB 数组整体保存，加字段自动往返，无需迁移
-- 读取：`ListEndpoints` / `GetEndpoint` 返回 example
-- 长度限制：≤500 字符
+- 读取：`ListEndpoints` / `GetEndpoint` 返回 example 与 description
+- 长度限制：example ≤500，description ≤200
 - OpenAPI 同步
 
 ### 1.2 空 body 模板归一化
@@ -86,7 +87,8 @@ func normalizeTemplate(raw json.RawMessage) json.RawMessage
 |---|---|---|
 | 1 | example 保存 | 带 example 的参数 → 201，回读 example 一致 |
 | 2 | 无 example | 不传 example 仍可保存 |
-| 3 | 长度 | example 超 500 → 400 且 message 指明 |
+| 3 | 长度 | example 超 500 / description 超 200 → 400 且 message 指明 |
+| 3.1 | 说明字段 | 带 description 保存 → 回读一致；不传则为空 |
 | 4 | 空 body 模板 | GET + `body_template: {}` / `""` / `null` → 201 |
 | 5 | 真实 body | GET + 非空模板 → 400「GET 请求不支持 body 模板」 |
 | 6 | path 缺占位 | message 含参数名与路径 |
