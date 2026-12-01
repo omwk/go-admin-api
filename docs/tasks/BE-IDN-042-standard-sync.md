@@ -75,7 +75,9 @@
           "price_cents": 6000,
           "qty": 2,
           "discount_cents": 0,
-          "amount_cents": 12000
+          "amount_cents": 12000,
+          "order_discount_cents": 0,
+          "refund_status": "none"
         }
       ]
     }
@@ -92,7 +94,10 @@
 | 六个金额 | goods / shipping / discount / total / paid / **refunded**，单位分 |
 | 结算 | `payment_settled` 布尔 |
 | 明细结构 | `items_complete=true`、`items_has_more=false`、`items_expected_count` **等于 items 长度**、`allocation_source` 固定 `platform` |
-| 明细金额 | 每项必须含 price / qty / **discount** / amount |
+| 明细金额 | 每项必须含 price / qty / **discount** / amount，且 `amount = price × qty − discount` |
+| 明细币种 | 每项 `currency` 必须与订单 `currency` 相同 |
+| 订单折扣分摊 | `allocation_source="platform"` 时**每项必须提供** `order_discount_cents`，且合计等于订单 `discount_cents` |
+| 明细售后 | 每项 `refund_status` 必须是合法售后状态（如 `none`），否则 `invalid_item_refund` |
 
 - 字段名就是规范名，映射只是 `$.<name>`，**不需要用户理解 JSONPath**
 - 金额单位：**分**（与系统一致）
