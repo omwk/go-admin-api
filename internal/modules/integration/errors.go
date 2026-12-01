@@ -7,7 +7,9 @@ func unavailable() error { return ErrUnavailable() }
 func notFound() error    { return ErrNotFound() }
 
 // ErrInvalid returns the generic integration parameter error.
-func ErrInvalid() error { return errs.New(10001, 400, "请求参数无效") }
+func ErrInvalid() error { return invalidWithMessage("请求参数无效") }
+
+func invalidWithMessage(message string) error { return errs.New(10001, 400, message) }
 
 // ErrUnavailable returns a sanitized integration dependency failure.
 func ErrUnavailable() error { return errs.New(10002, 503, "服务暂不可用") }
