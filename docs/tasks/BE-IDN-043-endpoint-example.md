@@ -95,7 +95,8 @@ func normalizeTemplate(raw json.RawMessage) json.RawMessage
 | 9 | 分页字段 | cursor 缺 cursor_path → 400 且 message 指明 |
 | 10 | 回归 | 原有合法请求全部仍 201 |
 | 11 | 契约 | OpenAPI 双向一致 |
-| 12 | 全量 | `verify` 通过 |
+| 12 | **调试占位** | `GET /integrations/{id}/endpoints` 返回 example；调试抽屉参数输入框以它作为 placeholder（前端已实现，需真实接口验证） |
+| 13 | 全量 | `verify` 通过 |
 
 ## 3. Codex prompt
 
@@ -120,8 +121,9 @@ api/openapi/integration.yaml
 - 不回显请求体内容
 - 不新增依赖
 
-验收按卡片 §2 十二条逐条贴证据：
+验收按卡片 §2 十三条逐条贴证据：
 - 第 1 条贴保存与回读
 - 第 6、7 条贴具体 message
+- 第 12 条贴端点响应中的 example 与调试抽屉截图/说明
 完成后停下报告，不要做前端。
 ```
