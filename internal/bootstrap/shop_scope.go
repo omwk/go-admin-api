@@ -222,7 +222,10 @@ func scopeRegistryQuery(name string) (kernelscope.QueryDeclaration, error) {
 func (s *shopStore) CreateShop(ctx context.Context, row *shopmodel.Shop) error {
 	q, cancel := s.query(ctx, row.TenantID, row, "Shop.CreateShop")
 	defer cancel()
-	return shopDBError(q.Select("tenant_id", "platform_id", "name", "external_shop_id", "region", "timezone", "currency", "owner_user_id", "dept_id", "status", "settings").Create(row))
+	if err := q.Select("tenant_id", "platform_id", "name", "external_shop_id", "region", "timezone", "currency", "owner_user_id", "dept_id", "status", "settings").Create(row); err != nil {
+		return shopDBError(err)
+	}
+	return s.ensureStandardOrderSync(ctx, row)
 }
 
 func (s *shopStore) UpdateShop(ctx context.Context, tenant, id int64, version int, values map[string]any) error {

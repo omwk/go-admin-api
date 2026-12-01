@@ -12,6 +12,7 @@ import (
 	"github.com/omwk/go-admin-api/internal/kernel/db"
 	"github.com/omwk/go-admin-api/internal/kernel/errs"
 	"github.com/omwk/go-admin-api/internal/kernel/scope"
+	"github.com/omwk/go-admin-api/internal/modules/connector"
 	"github.com/omwk/go-admin-api/internal/modules/identity"
 	identityscope "github.com/omwk/go-admin-api/internal/modules/identity/scope"
 	"github.com/omwk/go-admin-api/internal/modules/ingestion"
@@ -34,6 +35,7 @@ type syncEngineStore struct {
 const syncRunColumns = "id,tenant_id,job_id,shop_id,resource_type,trigger,status,stats,triggered_by,started_at,finished_at,error_code,error_msg,trace_id,scheduling_generation"
 
 var errRunAuthorizationRevoked = errors.New("sync initiator authorization revoked")
+var errJobMappingInvalid = errors.New("sync job mapping is invalid")
 
 func newSyncEngineStore(database *db.DB, handlers map[string]syncmodule.ResourceHandler, settings config.Sync) *syncEngineStore {
 	return &syncEngineStore{database: database, compiled: ingestion.NewCompiledCache(100), handlers: handlers, now: time.Now, settings: settings}
@@ -47,6 +49,10 @@ func engineQuery(name string) error { _, err := scopeRegistryQuery(name); return
 
 // ResolveJob is a dedicated bootstrap projection, not an arbitrary SQL entry.
 func (s *syncEngineStore) ResolveJob(ctx context.Context, id int64) (repo.Job, error) {
+	return s.resolveJob(ctx, id, 0, false)
+}
+
+func (s *syncEngineStore) resolveJob(ctx context.Context, id, runID int64, manual bool) (repo.Job, error) {
 	if err := engineQuery("SyncEngine.ResolveJob"); err != nil {
 		return repo.Job{}, err
 	}
@@ -56,51 +62,80 @@ func (s *syncEngineStore) ResolveJob(ctx context.Context, id int64) (repo.Job, e
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	var row struct {
-		repo.Job     `gorm:"embedded"`
-		Options      json.RawMessage
-		Capabilities json.RawMessage
+		repo.Job      `gorm:"embedded"`
+		Options       json.RawMessage
+		Capabilities  json.RawMessage
+		ActiveMapping int64
 	}
-	err := q.Table("sync_job j").Select("j.id, j.tenant_id, j.shop_id, s.platform_id, j.resource_type AS resource, p.code AS platform_code, j.options, p.capabilities").
+	query := q.Table("sync_job j").Select("j.id, j.tenant_id, j.shop_id, s.platform_id, j.resource_type AS resource, p.code AS platform_code, j.options, p.capabilities, COALESCE(v.id,0) AS active_mapping").
 		Joins("JOIN shop s ON s.id=j.shop_id AND s.tenant_id=j.tenant_id AND s.deleted_at IS NULL AND s.status='active'").
-		Joins("JOIN platform p ON p.id=s.platform_id AND p.status='active'").Where("j.id=? AND j.enabled=true AND j.credential_blocked_id IS NULL", id).Take(&row).Error
+		Joins("JOIN platform p ON p.id=s.platform_id AND p.status='active'").
+		Joins("LEFT JOIN mapping_profile mp ON mp.tenant_id=j.tenant_id AND mp.platform_id=p.id AND mp.resource_type=j.resource_type AND mp.status='active'").
+		Joins("LEFT JOIN mapping_version v ON v.tenant_id=mp.tenant_id AND v.profile_id=mp.id AND v.id=mp.active_version_id AND v.status='published'").
+		Where("j.id=? AND j.credential_blocked_id IS NULL", id)
+	const integrationOrder = "j.resource_type='order' AND p.code LIKE ?"
+	switch {
+	case runID > 0:
+		query = query.Joins("JOIN sync_run r ON r.tenant_id=j.tenant_id AND r.job_id=j.id AND r.shop_id=j.shop_id AND r.resource_type=j.resource_type AND r.id=?", runID).
+			Where("j.enabled OR (r.trigger='manual' AND "+integrationOrder+")", connector.IntegrationPrefix+"%")
+	case manual:
+		query = query.Where("j.enabled OR ("+integrationOrder+")", connector.IntegrationPrefix+"%")
+	default:
+		query = query.Where("j.enabled")
+	}
+	err := query.Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return repo.Job{}, syncMissing()
 	}
 	if err != nil {
 		return repo.Job{}, err
 	}
-	handler, registered := s.handlers[row.Resource]
 	row.MappingVersion, row.Generation = taskOptions(row.Options)
+	standard := isIntegrationOrder(row.PlatformCode, row.Resource)
+	if standard {
+		row.Generation = max(1, row.Generation)
+		if row.ActiveMapping > 0 {
+			row.MappingVersion = row.ActiveMapping
+		}
+	}
+	if s.handlers[row.Resource] == nil || (!standard && row.MappingVersion <= 0) || row.Generation <= 0 || !capabilityHasResource(row.Capabilities, row.Resource) {
+		return repo.Job{}, syncMissing()
+	}
+	return applyJobOptions(row.Job, row.Options)
+}
+
+func isIntegrationOrder(platform, resource string) bool {
+	return resource == string(connector.ResourceOrder) && connector.IsIntegration(platform)
+}
+
+func applyJobOptions(job repo.Job, raw json.RawMessage) (repo.Job, error) {
 	var options struct {
 		MaxPages             int `json:"max_pages_per_run"`
 		MaxPagesAlt          int `json:"max_pages"`
 		PageSize             int `json:"page_size"`
 		OrderLookbackSeconds int `json:"order_lookback_seconds"`
 	}
-	if err := json.Unmarshal(row.Options, &options); err != nil {
+	if err := json.Unmarshal(raw, &options); err != nil {
 		return repo.Job{}, syncMissing()
 	}
-	if !registered || handler == nil || row.MappingVersion <= 0 || row.Generation <= 0 || !capabilityHasResource(row.Capabilities, row.Resource) {
-		return repo.Job{}, syncMissing()
+	job.MaxPages = options.MaxPages
+	if job.MaxPages <= 0 {
+		job.MaxPages = options.MaxPagesAlt
 	}
-	row.MaxPages = options.MaxPages
-	if row.MaxPages <= 0 {
-		row.MaxPages = options.MaxPagesAlt
+	if job.MaxPages <= 0 {
+		job.MaxPages = 10
 	}
-	if row.MaxPages <= 0 {
-		row.MaxPages = 10
+	job.MaxPages = min(job.MaxPages, 100)
+	job.PageSize = options.PageSize
+	if job.PageSize <= 0 {
+		job.PageSize = 100
 	}
-	row.MaxPages = min(row.MaxPages, 100)
-	row.PageSize = options.PageSize
-	if row.PageSize <= 0 {
-		row.PageSize = 100
+	job.PageSize = min(job.PageSize, 100)
+	job.OrderLookbackSeconds = options.OrderLookbackSeconds
+	if job.OrderLookbackSeconds <= 0 {
+		job.OrderLookbackSeconds = 900
 	}
-	row.PageSize = min(row.PageSize, 100)
-	row.OrderLookbackSeconds = options.OrderLookbackSeconds
-	if row.OrderLookbackSeconds <= 0 {
-		row.OrderLookbackSeconds = 900
-	}
-	return row.Job, nil
+	return job, nil
 }
 
 func (s *syncEngineStore) Authorize(ctx context.Context, tenant, user int64, code string) (context.Context, error) {
@@ -138,7 +173,7 @@ func (s *syncEngineStore) LoadWork(ctx context.Context, jobID, runID int64) (rep
 	if err := engineQuery("SyncEngine.LoadWork"); err != nil {
 		return repo.Work{}, err
 	}
-	job, err := s.ResolveJob(ctx, jobID)
+	job, err := s.resolveJob(ctx, jobID, runID, false)
 	if err != nil {
 		return repo.Work{}, err
 	}
@@ -177,17 +212,29 @@ func (s *syncEngineStore) LoadWork(ctx context.Context, jobID, runID int64) (rep
 	if err != nil {
 		return repo.Work{}, err
 	}
+	program, err := s.jobMapping(q, job, []string{"published", "archived"})
+	return repo.Work{Job: job, Run: run, Access: access, Mapping: program}, err
+}
+
+func (s *syncEngineStore) jobMapping(q *gorm.DB, job repo.Job, statuses []string) (*ingestion.Compiled, error) {
 	var mapping struct {
 		Spec     json.RawMessage
 		Checksum string
 	}
-	err = q.Table("mapping_version v").Select("v.spec, v.checksum").Joins("JOIN mapping_profile p ON p.id=v.profile_id AND p.tenant_id=v.tenant_id").
-		Where("v.id=? AND v.tenant_id=? AND v.status IN ? AND p.platform_id=? AND p.resource_type=?", job.MappingVersion, job.TenantID, []string{"published", "archived"}, job.PlatformID, job.Resource).Take(&mapping).Error
-	if err != nil {
-		return repo.Work{}, err
+	query := q.Table("mapping_version v").Select("v.spec, v.checksum").
+		Joins("JOIN mapping_profile p ON p.id=v.profile_id AND p.tenant_id=v.tenant_id").
+		Where("v.id=? AND v.tenant_id=? AND v.status IN ? AND p.platform_id=? AND p.resource_type=?", job.MappingVersion, job.TenantID, statuses, job.PlatformID, job.Resource)
+	if len(statuses) == 1 {
+		query = query.Where("p.status='active'")
+	}
+	if err := query.Take(&mapping).Error; err != nil {
+		return nil, err
 	}
 	program, err := s.compiled.GetOrCompile(job.MappingVersion, mapping.Checksum, mapping.Spec)
-	return repo.Work{Job: job, Run: run, Access: access, Mapping: program}, err
+	if err != nil {
+		return nil, errors.Join(errJobMappingInvalid, err)
+	}
+	return program, err
 }
 
 func runPermission(kind string) string {

@@ -1,6 +1,16 @@
 package repo
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+// JobUpdate contains the editable schedule and runtime options.
+type JobUpdate struct {
+	Enabled bool
+	Cron    *string
+	Options map[string]json.RawMessage
+}
 
 // JobView exposes schedule and checkpoint metadata without executable options.
 type JobView struct {

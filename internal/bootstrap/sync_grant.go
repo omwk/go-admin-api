@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/oklog/ulid/v2"
+	"github.com/omwk/go-admin-api/internal/modules/connector"
 	"github.com/omwk/go-admin-api/internal/modules/sync/repo"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -60,9 +61,12 @@ func readyCandidates(q *gorm.DB, job int64, now time.Time) ([]scheduleCandidate,
 	var rows []scheduleCandidate
 	err := q.Raw(`SELECT 'sync' AS kind,r.id,CASE WHEN coalesce((r.stats->>'replay_id')::bigint,0)>0 THEN 'replay' ELSE 'sync' END AS class
  FROM sync_run r JOIN sync_job j ON j.id=r.job_id AND j.tenant_id=r.tenant_id
- WHERE j.id=? AND j.enabled AND r.credential_blocked_id IS NULL AND r.finished_at IS NULL AND r.stats->>'pending'='true' AND r.ready_at<=?
+ WHERE j.id=? AND (j.enabled OR (r.trigger='manual' AND j.resource_type='order' AND EXISTS (
+  SELECT 1 FROM shop s JOIN platform p ON p.id=s.platform_id
+  WHERE s.id=j.shop_id AND s.tenant_id=j.tenant_id AND p.code LIKE ?
+ ))) AND r.credential_blocked_id IS NULL AND r.finished_at IS NULL AND r.stats->>'pending'='true' AND r.ready_at<=?
  UNION ALL SELECT 'replay',r.id,'replay' FROM replay_run r JOIN sync_job j ON j.tenant_id=r.tenant_id AND j.shop_id=r.shop_id AND j.resource_type=r.resource_type
- WHERE j.id=? AND j.enabled AND r.finished_at IS NULL AND r.ready_at<=? ORDER BY kind,id`, job, now, job, now).Scan(&rows).Error
+ WHERE j.id=? AND j.enabled AND r.finished_at IS NULL AND r.ready_at<=? ORDER BY kind,id`, job, connector.IntegrationPrefix+"%", now, job, now).Scan(&rows).Error
 	return rows, err
 }
 

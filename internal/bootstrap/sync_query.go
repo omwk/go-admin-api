@@ -19,11 +19,14 @@ type syncStore struct{ database *db.DB }
 func NewSyncStore(database *db.DB) repo.Store { return &syncStore{database: database} }
 
 type resolvedTaskRow struct {
-	TenantID      int64           `gorm:"column:tenant_id"`
-	JobID         int64           `gorm:"column:job_id"`
-	RunID         int64           `gorm:"column:run_id"`
-	ShopID        int64           `gorm:"column:shop_id"`
-	Resource      string          `gorm:"column:resource"`
+	TenantID      int64  `gorm:"column:tenant_id"`
+	JobID         int64  `gorm:"column:job_id"`
+	RunID         int64  `gorm:"column:run_id"`
+	ShopID        int64  `gorm:"column:shop_id"`
+	Resource      string `gorm:"column:resource"`
+	PlatformCode  string
+	Trigger       string
+	RunStats      json.RawMessage
 	JobEnabled    bool            `gorm:"column:job_enabled"`
 	ShopStatus    string          `gorm:"column:shop_status"`
 	ShopDeletedAt *time.Time      `gorm:"column:shop_deleted_at"`
@@ -43,7 +46,7 @@ func (s *syncStore) ResolveTask(ctx context.Context, tenantID, jobID, runID int6
 	defer cancel()
 	var row resolvedTaskRow
 	err := q.Table("sync_job j").
-		Select("j.tenant_id, j.id AS job_id, r.id AS run_id, j.shop_id, j.resource_type AS resource, j.enabled AS job_enabled, s.status AS shop_status, s.deleted_at AS shop_deleted_at, p.status AS platform_state, p.capabilities, j.options").
+		Select("j.tenant_id, j.id AS job_id, r.id AS run_id, j.shop_id, j.resource_type AS resource, j.enabled AS job_enabled, s.status AS shop_status, s.deleted_at AS shop_deleted_at, p.status AS platform_state, p.capabilities, p.code AS platform_code, j.options, r.trigger, r.stats AS run_stats").
 		Joins("JOIN sync_run r ON r.tenant_id = j.tenant_id AND r.job_id = j.id AND r.shop_id = j.shop_id AND r.resource_type = j.resource_type").
 		Joins("JOIN shop s ON s.tenant_id = j.tenant_id AND s.id = j.shop_id").
 		Joins("JOIN platform p ON p.id = s.platform_id").
@@ -55,13 +58,25 @@ func (s *syncStore) ResolveTask(ctx context.Context, tenantID, jobID, runID int6
 	if err != nil {
 		return repo.ResolvedTask{}, err
 	}
-	if !row.JobEnabled || row.ShopStatus != "active" || row.ShopDeletedAt != nil || row.PlatformState != "active" || !scope.SupportedResource(row.Resource) {
+	standard := isIntegrationOrder(row.PlatformCode, row.Resource)
+	if (!row.JobEnabled && !(standard && row.Trigger == "manual")) || row.ShopStatus != "active" || row.ShopDeletedAt != nil || row.PlatformState != "active" || !scope.SupportedResource(row.Resource) {
 		return repo.ResolvedTask{}, errors.New("sync task is not active")
 	}
 	if !capabilityHasResource(row.Capabilities, row.Resource) {
 		return repo.ResolvedTask{}, errors.New("sync resource is unsupported by platform")
 	}
 	mappingVersion, generation := taskOptions(row.Options)
+	if standard {
+		var stats repo.Stats
+		if err := json.Unmarshal(row.RunStats, &stats); err != nil {
+			return repo.ResolvedTask{}, err
+		}
+		generation = max(1, generation)
+		if stats.Generation != generation {
+			return repo.ResolvedTask{}, syncDenied()
+		}
+		mappingVersion = stats.MappingVersion
+	}
 	if mappingVersion <= 0 || generation <= 0 {
 		return repo.ResolvedTask{}, errors.New("sync task authorization facts are incomplete")
 	}

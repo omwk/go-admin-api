@@ -75,6 +75,7 @@ BE-IDN-011 的租户彻底删除保留 `after={code,rows:{table:count}}`；rows 
 | `sync.drift.ack` | 同步 / 漂移 / 确认 |
 | `sync.drift.ignore` | 同步 / 漂移 / 忽略 |
 | `sync.drift.resolve` | 同步 / 漂移 / 解决 |
+| `sync.job.update` | 同步 / 任务 / 修改启用状态、cron 或运行选项（快照仅含启用状态与 cron） |
 | `system.dept.create` | 系统 / 部门 / 创建 |
 | `system.dept.delete` | 系统 / 部门 / 删除 |
 | `system.dept.update` | 系统 / 部门 / 更新 |

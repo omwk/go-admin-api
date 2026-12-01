@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Sync Execution API
   version: 0.M3b
-  description: Mock platform orchestration and scoped management. Write requests accept an empty body and optional Idempotency-Key. Replays retain the original mapping version and leave the normal cursor unchanged.
+  description: Platform orchestration and scoped management. Run and schema actions accept an empty body. Write requests support Idempotency-Key. Replays retain the original mapping version and leave the normal cursor unchanged.
 paths:
   /api/v1/admin/sync-jobs:
     get:
@@ -38,6 +38,24 @@ paths:
         '401': {description: Authentication required, content: {application/json: {schema: {$ref: './identity.yaml#/components/schemas/ErrorResponse'}}}}
         '403': {description: Missing route permission, content: {application/json: {schema: {$ref: './identity.yaml#/components/schemas/ErrorResponse'}}}}
         '404': {description: Schedule absent or outside current shop scope, content: {application/json: {schema: {$ref: './identity.yaml#/components/schemas/ErrorResponse'}}}}
+    put:
+      operationId: updateSyncJob
+      x-permission: sync:job:run
+      security: [{bearerAuth: []}]
+      description: Updates an integration order schedule. Omitted cron and options are kept. Supplied options replace the editable options. Execution metadata is reserved.
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/JobUpdate'}}}
+      responses:
+        '200':
+          description: Updated scoped schedule and checkpoint metadata
+          content: {application/json: {schema: {$ref: '#/components/schemas/JobEnvelope'}}}
+        '400': {description: Invalid ID or body, content: {application/json: {schema: {$ref: './identity.yaml#/components/schemas/ErrorResponse'}}}}
+        '401': {description: Authentication required, content: {application/json: {schema: {$ref: './identity.yaml#/components/schemas/ErrorResponse'}}}}
+        '403': {description: Missing route permission, content: {application/json: {schema: {$ref: './identity.yaml#/components/schemas/ErrorResponse'}}}}
+        '404': {description: Schedule absent or outside current integration order shop scope, content: {application/json: {schema: {$ref: './identity.yaml#/components/schemas/ErrorResponse'}}}}
+        '409': {description: Idempotency mismatch or processing, content: {application/json: {schema: {$ref: './identity.yaml#/components/schemas/ErrorResponse'}}}}
   /api/v1/admin/replays:
     post:
       operationId: createHistoricalReplay
@@ -109,11 +127,13 @@ paths:
       operationId: startSyncRun
       x-permission: sync:job:run
       security: [{bearerAuth: []}]
+      description: Starts a manual run. A disabled integration order schedule can still be run manually.
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       responses:
         201: {description: Run persisted with dispatch event and triggered_by}
         403: {description: Permission denied (20107) or data scope denied (20108)}
-        409: {description: Resource already running (60201)}
+        404: {description: Schedule absent or outside current tenant and shop scope}
+        409: {description: Resource already running (60201) or integration order mapping unavailable (10004)}
   /api/v1/admin/sync-runs:
     get:
       operationId: listSyncRuns
@@ -225,6 +245,21 @@ components:
         cursor_updated_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    JobUpdate:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+        cron: {type: string, description: Five-field cron expression, example: '*/30 * * * *'}
+        options:
+          type: object
+          additionalProperties: true
+          properties:
+            page_size: {type: integer, minimum: 1}
+            max_pages_per_run: {type: integer, minimum: 1}
+            max_pages: {type: integer, minimum: 1}
+            order_lookback_seconds: {type: integer, minimum: 1}
     JobEnvelope:
       type: object
       required: [code, message, data, trace_id]

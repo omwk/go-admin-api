@@ -57,10 +57,6 @@ func (o *Orchestrator) Execute(ctx context.Context, jobID, runID int64) error {
 
 // ExecuteDispatch verifies the durable dispatch generation under the resource lock.
 func (o *Orchestrator) ExecuteDispatch(ctx context.Context, jobID, runID, tenant int64, dispatch int) error {
-	job, err := o.deps.Store.ResolveJob(ctx, jobID)
-	if err != nil {
-		return err
-	}
 	work, err := o.deps.Store.LoadWork(ctx, jobID, runID)
 	if err != nil {
 		return err
@@ -71,6 +67,7 @@ func (o *Orchestrator) ExecuteDispatch(ctx context.Context, jobID, runID, tenant
 	if !work.Run.Stats.Pending || (dispatch >= 0 && work.Run.Stats.Dispatch != dispatch) {
 		return nil
 	}
+	job := work.Job
 	execute := func(ctx context.Context) error {
 		return o.deps.Guard(ctx, job, func(ctx context.Context) error {
 			work, err := o.deps.Store.LoadWork(ctx, jobID, runID)

@@ -31,7 +31,7 @@ func (s *syncEngineStore) CommitPage(ctx context.Context, page repo.Page) (repo.
 		q, cancel := s.database.WithContext(ctx)
 		defer cancel()
 		var jobID int64
-		if err := q.Table("sync_job").Select("id").Where("id=? AND tenant_id=? AND shop_id=? AND enabled=true", a.JobID(), a.TenantID(), a.ShopID()).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&jobID).Error; err != nil {
+		if err := q.Table("sync_job").Select("id").Where("id=? AND tenant_id=? AND shop_id=?", a.JobID(), a.TenantID(), a.ShopID()).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&jobID).Error; err != nil {
 			return err
 		}
 		// Recheck authorization after Fetch and immediately before business writes.
