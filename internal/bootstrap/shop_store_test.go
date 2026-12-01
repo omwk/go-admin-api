@@ -56,15 +56,18 @@ func TestShopDryRunMatrixIncludesScopeOnAllRootOperations(t *testing.T) {
 
 func TestShopStorePlatformIsGlobalAndCreateIsScoped(t *testing.T) {
 	store, capture := dryShopStore(t)
-	_, err := store.Platforms(context.Background())
-	require.NoError(t, err)
 	ctx := scope.WithAccess(context.Background(), scope.Access{Tenant: 17, User: 29, Department: 31, Roles: []scope.Role{{Kind: "all"}}})
+	_, err := store.Platforms(ctx)
+	require.NoError(t, err)
 	row := &shopmodel.Shop{TenantID: 17, PlatformID: 1, Name: "shop", ExternalShopID: "ext", Timezone: "UTC", Currency: "CNY", OwnerUserID: 29, DepartmentID: 31, Status: "active"}
 	_ = store.CreateShop(ctx, row)
 	joined := ""
 	for _, statement := range capture.statements {
 		joined += statement + "\n"
 	}
+	require.Contains(t, joined, "platform.code NOT LIKE 'integration:%'")
+	require.Contains(t, joined, "EXISTS (SELECT 1 FROM integration")
+	require.Contains(t, joined, "integration.tenant_id = 17")
 	require.Contains(t, joined, "INSERT INTO \"shop\"")
 	require.NotContains(t, joined, "SELECT *")
 }
