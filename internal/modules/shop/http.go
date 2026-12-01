@@ -39,8 +39,18 @@ func RegisterRoutes(router *gin.Engine, auth *identity.AuthService, profiles *id
 		return errors.New("shop route dependencies are required")
 	}
 	group := router.Group("/api/v1/admin", identity.JWTAuth(auth))
-	group.GET("/platforms", func(c *gin.Context) {
-		rows, err := service.ListPlatforms(c.Request.Context())
+	platformActor, err := identity.RequireActor(profiles)
+	if err != nil {
+		return err
+	}
+	group.GET("/platforms", platformActor, func(c *gin.Context) {
+		admin := identity.AdminActor(c)
+		ctx, err := service.authorize(c.Request.Context(), admin.User.TenantID, admin.User.ID)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		rows, err := service.ListPlatforms(ctx)
 		if err != nil {
 			httpx.Fail(c, err)
 			return

@@ -127,10 +127,15 @@ func (s *shopStore) Platforms(ctx context.Context) ([]shopmodel.Platform, error)
 	if _, err := registry.Query("Shop.Platforms"); err != nil {
 		return nil, err
 	}
+	access, err := identityscope.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	q, cancel := s.raw(ctx)
 	defer cancel()
 	rows := []shopmodel.Platform{}
-	queryErr := q.Select("id, code, name, auth_type, capabilities, config_schema, status").Order("id asc").Find(&rows).Error
+	queryErr := q.Where("platform.code NOT LIKE 'integration:%' OR EXISTS (SELECT 1 FROM integration WHERE integration.tenant_id = ? AND platform.code = 'integration:' || integration.id AND integration.status <> 'deleted')", access.Tenant).
+		Select("id, code, name, auth_type, capabilities, config_schema, status").Order("id asc").Find(&rows).Error
 	return rows, queryErr
 }
 
