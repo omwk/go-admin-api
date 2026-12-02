@@ -60,6 +60,43 @@ func (s *CallService) RunRequest(ctx context.Context, call *Call, execute func(c
 	return data, err
 }
 
+// RunRawRequest executes a proxy call while persisting only an empty result marker.
+func (s *CallService) RunRawRequest(ctx context.Context, call *Call, execute func(context.Context) (json.RawMessage, error), checks ...func(context.Context, Call) error) (json.RawMessage, error) {
+	replay, err := s.admit(ctx, call)
+	if err != nil {
+		if code := errs.From(err).Code; code == 10004 || code == 10006 {
+			return nil, err
+		}
+		return nil, s.Reject(ctx, *call, err)
+	}
+	if replay {
+		for _, check := range checks {
+			if err := check(ctx, *call); err != nil {
+				return nil, err
+			}
+		}
+		return nil, errs.New(10004, 409, "请求已处理，无法重放代理响应")
+	}
+	work, cancel := context.WithTimeout(context.WithValue(ctx, callContextKey{}, call.ID), time.Minute)
+	defer cancel()
+	data, err := execute(work)
+	result := CallResult{StatusCode: 200, Data: json.RawMessage(`{}`)}
+	if err != nil {
+		app := errs.From(PublicError(err))
+		result.StatusCode, result.ErrorCode, result.Data = app.HTTPStatus, strconv.Itoa(app.Code), nil
+	}
+	finishCtx := work
+	if err != nil {
+		var release context.CancelFunc
+		finishCtx, release = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer release()
+	}
+	if finishErr := s.Finish(finishCtx, call.ID, result); finishErr != nil {
+		return nil, Unavailable()
+	}
+	return data, err
+}
+
 func (s *CallService) execute(ctx context.Context, method string, execute func(context.Context) (OpenOrderStatus, error)) (data json.RawMessage, attempts int, err error) {
 	defer func() {
 		if recover() != nil {

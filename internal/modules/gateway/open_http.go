@@ -34,7 +34,11 @@ type OpenHandler struct {
 	limits  RateLimiter
 	now     func() time.Time
 	wallets WalletPort
+	proxy   ProxyExecutor
 }
+
+// SetProxyExecutor installs integration execution without changing native dependencies.
+func (h *OpenHandler) SetProxyExecutor(executor ProxyExecutor) { h.proxy = executor }
 
 // NewOpenHandler accepts only explicit public service ports.
 func NewOpenHandler(auth *Authenticator, routes RouteStore, orders OrderStatusReader, calls *CallService, limits RateLimiter, now func() time.Time, wallets ...WalletPort) (*OpenHandler, error) {
@@ -82,24 +86,106 @@ func (h *OpenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.builtin(w, r, traceID, requestID)
 		return
 	}
-	capability, id, ok := matchCapability(r)
-	if !ok {
-		h.write(w, traceID, requestID, nil, RouteUnavailable())
-		return
+	var capability Capability
+	id := ""
+	var route Route
+	var candidates []Route
+	var err error
+	matched := false
+	if matcher, ok := h.routes.(RouteMatcher); ok {
+		candidates, err = matcher.MatchRoute(r.Context(), r.Method, r.URL.Path)
+		if err != nil {
+			h.write(w, traceID, requestID, nil, err)
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), matchedRouteContextKey{}, candidates))
+		matched = true
+	} else {
+		var ok bool
+		capability, id, ok = matchCapability(r)
+		if !ok {
+			h.write(w, traceID, requestID, nil, RouteUnavailable())
+			return
+		}
 	}
 	principal, err := h.auth.Authenticate(r.Context(), r)
 	if err != nil {
 		h.write(w, traceID, requestID, nil, h.rejectTrial(w, r, traceID, requestID, err))
 		return
 	}
+	if matched {
+		candidates, _ := r.Context().Value(matchedRouteContextKey{}).([]Route)
+		for _, candidate := range candidates {
+			if candidate.TenantID == principal.TenantID {
+				if _, ok := routePathValues(candidate.Path, r.URL.Path); !ok {
+					continue
+				}
+				route = candidate
+				break
+			}
+		}
+		if route.ID == 0 {
+			h.write(w, traceID, requestID, nil, RouteUnavailable())
+			return
+		}
+		if strings.ContainsAny(r.URL.EscapedPath(), "%\\") {
+			h.write(w, traceID, requestID, nil, RouteUnavailable())
+			return
+		}
+		if route.RouteType == "proxy" {
+			pathValues, _ := routePathValues(route.Path, r.URL.Path)
+			h.proxyRoute(w, r, traceID, requestID, principal, route, pathValues)
+			return
+		}
+		for _, registered := range Capabilities() {
+			if registered.Code == route.Capability {
+				capability = registered
+				break
+			}
+		}
+		if capability.Code == "" {
+			h.write(w, traceID, requestID, nil, RouteUnavailable())
+			return
+		}
+		pathValues, _ := routePathValues(route.Path, r.URL.Path)
+		if value, ok := pathValues["id"]; ok {
+			id = value
+		}
+		r = r.WithContext(context.WithValue(r.Context(), matchedRouteContextKey{}, route))
+	}
 	h.order(w, r, traceID, requestID, principal, capability, id)
 }
 
+type matchedRouteContextKey struct{}
+
+func routePathValues(pattern, path string) (map[string]string, bool) {
+	want, got := strings.Split(pattern, "/"), strings.Split(path, "/")
+	if len(want) != len(got) {
+		return nil, false
+	}
+	values := make(map[string]string)
+	for index, part := range want {
+		if strings.HasPrefix(part, ":") {
+			if got[index] == "" || got[index] == "." || got[index] == ".." {
+				return nil, false
+			}
+			values[strings.TrimPrefix(part, ":")] = got[index]
+		} else if part != got[index] {
+			return nil, false
+		}
+	}
+	return values, true
+}
+
 func (h *OpenHandler) order(w http.ResponseWriter, r *http.Request, traceID, requestID string, principal Principal, capability Capability, id string) {
-	route, err := h.routes.Route(r.Context(), principal, capability.Code)
-	if err != nil {
-		h.write(w, traceID, requestID, nil, h.rejectTrial(w, r, traceID, requestID, err))
-		return
+	var err error
+	route, ok := r.Context().Value(matchedRouteContextKey{}).(Route)
+	if !ok {
+		route, err = h.routes.Route(r.Context(), principal, capability.Code)
+		if err != nil {
+			h.write(w, traceID, requestID, nil, h.rejectTrial(w, r, traceID, requestID, err))
+			return
+		}
 	}
 	call := h.calls.NewCall(principal, route, traceID, requestID, h.auth.source(r))
 	if trial, ok := r.Context().Value(trialContextKey{}).(trialContext); ok {
@@ -185,6 +271,9 @@ func (*OpenHandler) write(w http.ResponseWriter, traceID, requestID string, data
 		app := errs.From(PublicError(err))
 		envelope.Code, envelope.Message, envelope.Data, status = app.Code, app.Message, nil, app.HTTPStatus
 		envelope.Details = app.Details
+		if app.Code == 80201 && app.HTTPStatus == 502 {
+			envelope.Data, envelope.Details = app.Details, nil
+		}
 		var limited *LimitError
 		if errors.As(err, &limited) {
 			writeRateHeaders(w, limited.Decision)

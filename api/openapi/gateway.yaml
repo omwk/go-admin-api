@@ -84,6 +84,10 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /api/v1/admin/api-routes:
+    {$ref: './gateway-client-management.yaml#/paths/~1api~1v1~1admin~1api-routes'}
+  /api/v1/admin/api-routes/{id}:
+    {$ref: './gateway-client-management.yaml#/paths/~1api~1v1~1admin~1api-routes~1%7Bid%7D'}
   /api/v1/admin/api-clients/{id}:
     {$ref: './gateway-client-management.yaml#/paths/~1api~1v1~1admin~1api-clients~1%7Bid%7D'}
   /api/v1/admin/api-clients/{id}/routes:

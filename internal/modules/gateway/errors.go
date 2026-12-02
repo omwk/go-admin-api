@@ -22,6 +22,10 @@ func ResourceUnavailable() error { return errs.New(10003, 404, "资源不存在�
 
 // PublicError maps open errors without copying internal details or causes.
 func PublicError(err error) error {
+	var invalidProxy proxyValidationError
+	if errors.As(err, &invalidProxy) {
+		return errs.New(10001, 400, invalidProxy.message)
+	}
 	var limited *LimitError
 	if errors.As(err, &limited) {
 		switch limited.Decision.LimitType {
@@ -43,7 +47,16 @@ func PublicError(err error) error {
 	case 80105:
 		return errs.New(80105, 403, "当前来源未获授权")
 	case 80201:
+		if app.HTTPStatus == 502 {
+			out := errs.New(80201, 502, "上游服务返回错误")
+			out.Details = app.Details
+			return out
+		}
 		return RouteUnavailable()
+	case 80202:
+		return errs.New(80202, 502, "上游服务不可用")
+	case 80203:
+		return errs.New(80203, 502, "上游响应过大")
 	case 40101, 50101, 30101, 10003, 20108:
 		return ResourceUnavailable()
 	case 10006:
@@ -76,6 +89,9 @@ func PublicError(err error) error {
 	case 10007, 80302:
 		return errs.New(80302, 504, "服务响应超时")
 	case 10002:
+		if app.HTTPStatus == 501 {
+			return errs.New(10002, 501, "该认证方式暂不支持代理")
+		}
 		if app.HTTPStatus == 503 {
 			return Unavailable()
 		}

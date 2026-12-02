@@ -60,6 +60,24 @@ type Endpoint struct {
 	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
+// ProxyInput contains client-supplied values for one declared endpoint call.
+type ProxyInput struct {
+	TenantID, IntegrationID, EndpointID int64
+	TraceID                             string
+	PathValues                          map[string]string
+	Query                               map[string][]string
+	Body                                map[string]any
+}
+
+// ProxyResult contains bounded upstream data and metadata only.
+type ProxyResult struct {
+	StatusCode   int
+	Body         []byte
+	RequestBytes int
+	Failure      string
+	Message      string
+}
+
 // EndpointRepository owns endpoint persistence and metadata-only call logging.
 type EndpointRepository interface {
 	ListEndpoints(context.Context, int64, int64) ([]Endpoint, error)

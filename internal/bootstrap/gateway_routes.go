@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -15,7 +16,51 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const gatewayRouteColumns = "id,tenant_id,code,name,capability,method,path,route_group,visibility,status,billing_mode,version,created_by,price_cents,units_per_call,currency"
+const gatewayRouteColumns = "id,tenant_id,code,name,capability,method,path,route_group,visibility,status,billing_mode,version,created_by,price_cents,units_per_call,currency,route_type,integration_id,endpoint_id"
+
+// MatchRoute returns enabled public route templates matching the request path.
+func (s *gatewayStore) MatchRoute(ctx context.Context, method, path string) ([]gateway.Route, error) {
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	var routes []gateway.Route
+	err := q.Table("api_route r").Select("r."+strings.ReplaceAll(gatewayRouteColumns, ",", ",r.")+",i.name AS integration_name,e.code AS endpoint_code").
+		Joins("LEFT JOIN integration i ON i.tenant_id=r.tenant_id AND i.id=r.integration_id").
+		Joins("LEFT JOIN integration_endpoint e ON e.tenant_id=r.tenant_id AND e.integration_id=r.integration_id AND e.id=r.endpoint_id").
+		Where("r.method=? AND r.visibility='public' AND r.status='enabled'", method).
+		Order("r.id").Find(&routes).Error
+	if err != nil {
+		return nil, gatewayDBError(err)
+	}
+	matches := make([]gateway.Route, 0, len(routes))
+	for _, route := range routes {
+		if _, ok := routePathParameters(route.Path, path); ok {
+			matches = append(matches, route)
+		}
+	}
+	if len(matches) == 0 {
+		return nil, gateway.RouteUnavailable()
+	}
+	return matches, nil
+}
+
+func routePathParameters(pattern, path string) (map[string]string, bool) {
+	want, got := strings.Split(pattern, "/"), strings.Split(path, "/")
+	if len(want) != len(got) {
+		return nil, false
+	}
+	values := make(map[string]string)
+	for index, part := range want {
+		if strings.HasPrefix(part, ":") {
+			if got[index] == "" || got[index] == "." || got[index] == ".." {
+				return nil, false
+			}
+			values[strings.TrimPrefix(part, ":")] = got[index]
+		} else if part != got[index] {
+			return nil, false
+		}
+	}
+	return values, true
+}
 
 func (s *gatewayStore) Route(ctx context.Context, p gateway.Principal, code string) (gateway.Route, error) {
 	q, cancel := s.database.WithContext(ctx)
@@ -150,7 +195,10 @@ func (s *gatewayStore) ListRoutes(ctx context.Context, a gateway.Actor) ([]gatew
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	out := []gateway.Route{}
-	err := q.Table("api_route").Select(gatewayRouteColumns).Where("tenant_id=?", a.TenantID).Order("id").Limit(100).Find(&out).Error
+	err := q.Table("api_route r").Select("r."+strings.ReplaceAll(gatewayRouteColumns, ",", ",r.")+",i.name AS integration_name,e.code AS endpoint_code").
+		Joins("LEFT JOIN integration i ON i.tenant_id=r.tenant_id AND i.id=r.integration_id").
+		Joins("LEFT JOIN integration_endpoint e ON e.tenant_id=r.tenant_id AND e.integration_id=r.integration_id AND e.id=r.endpoint_id").
+		Where("r.tenant_id=?", a.TenantID).Order("r.id").Limit(100).Find(&out).Error
 	return out, gatewayDBError(err)
 }
 
@@ -183,10 +231,16 @@ func (s *gatewayStore) SaveRoute(ctx context.Context, a gateway.Actor, in gatewa
 	if in.UnitsPerCall == 0 {
 		in.UnitsPerCall = 1
 	}
+	if in.RouteType == "" {
+		in.RouteType = "native"
+	}
 	err := s.Transaction(ctx, func(tx context.Context) error {
 		q, cancel := s.database.WithContext(tx)
 		defer cancel()
 		in.TenantID = a.TenantID
+		if err := s.validateRouteBinding(tx, a.TenantID, in); err != nil {
+			return err
+		}
 		if in.ID == 0 {
 			in.CreatedBy = a.UserID
 			in.Version = 1
@@ -205,6 +259,9 @@ func (s *gatewayStore) SaveRoute(ctx context.Context, a gateway.Actor, in gatewa
 			if current.Version != in.Version {
 				return errs.New(10409, 409, "资源版本冲突")
 			}
+			if current.RouteType != in.RouteType {
+				return errs.New(10001, 400, "路由类型创建后不可修改")
+			}
 			result := q.Table("api_route").Where("tenant_id=? AND id=? AND version=?", a.TenantID, in.ID, in.Version).Updates(map[string]any{"name": in.Name, "visibility": in.Visibility, "status": in.Status, "billing_mode": in.BillingMode, "price_cents": in.PriceCents, "units_per_call": in.UnitsPerCall, "currency": in.Currency, "version": in.Version + 1, "updated_at": time.Now().UTC()})
 			if err := gatewayMutationError(result); err != nil {
 				return err
@@ -214,6 +271,38 @@ func (s *gatewayStore) SaveRoute(ctx context.Context, a gateway.Actor, in gatewa
 		return s.Audit(tx, audit.Event{TenantID: a.TenantID, ActorType: "user", ActorID: &a.UserID, Action: "gateway.route.save", ResourceType: "api_route", ResourceID: strconv.FormatInt(in.ID, 10), After: map[string]any{"code": in.Code, "status": in.Status, "version": in.Version}, Result: "success"})
 	})
 	return in, err
+}
+
+func (s *gatewayStore) validateRouteBinding(ctx context.Context, tenant int64, route gateway.Route) error {
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	var existing struct{ Code string }
+	err := q.Table("api_route").Select("code").Where("tenant_id=? AND method=? AND path=? AND id<>?", tenant, route.Method, route.Path, route.ID).Take(&existing).Error
+	if err == nil {
+		return errs.New(10004, 409, "路径 "+route.Path+" 已被路由 "+existing.Code+" 使用")
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return gatewayDBError(err)
+	}
+	if route.RouteType != "proxy" {
+		return nil
+	}
+	var endpoint struct {
+		Method string
+	}
+	err = q.Table("integration_endpoint e").Select("e.method").
+		Joins("JOIN integration i ON i.tenant_id=e.tenant_id AND i.id=e.integration_id").
+		Where("e.tenant_id=? AND e.integration_id=? AND e.id=? AND e.status='active' AND i.status='active'", tenant, route.IntegrationID, route.EndpointID).Take(&endpoint).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return errs.New(10001, 400, "代理路由必须绑定本租户 active 端点")
+	}
+	if err != nil {
+		return gatewayDBError(err)
+	}
+	if endpoint.Method != route.Method {
+		return errs.New(10001, 400, "端点方法 "+endpoint.Method+" 与路由方法 "+route.Method+" 不一致")
+	}
+	return nil
 }
 
 func (s *gatewayStore) GrantRoute(ctx context.Context, a gateway.Actor, client, route int64, status string, expires *time.Time, limits gateway.QuotaLimits) error {

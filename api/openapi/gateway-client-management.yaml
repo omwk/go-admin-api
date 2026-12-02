@@ -1,4 +1,62 @@
 paths:
+  /api/v1/admin/api-routes:
+    get:
+      operationId: listGatewayRoutes
+      x-permission: gateway:route:list
+      responses:
+        '200':
+          description: Tenant routes with proxy integration and endpoint metadata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RouteListEnvelope'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createGatewayRoute
+      x-permission: gateway:route:create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RouteInput'}
+      responses:
+        '201':
+          description: Created route
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RouteEnvelope'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/v1/admin/api-routes/{id}:
+    put:
+      operationId: updateGatewayRoute
+      x-permission: gateway:route:update
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RouteInput'}
+      responses:
+        '200':
+          description: Updated route
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RouteEnvelope'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /api/v1/admin/api-clients/{id}:
     get:
       operationId: getGatewayClient
@@ -103,6 +161,72 @@ components:
               trace_id: {type: string}
               details: {type: object, additionalProperties: true}
   schemas:
+    RouteListEnvelope:
+      type: object
+      additionalProperties: false
+      required: [code, message, trace_id, data]
+      properties:
+        code: {type: integer, enum: [0]}
+        message: {type: string}
+        trace_id: {type: string}
+        request_id: {type: string}
+        data: {type: array, items: {$ref: '#/components/schemas/RouteInfo'}}
+    RouteEnvelope:
+      type: object
+      additionalProperties: false
+      required: [code, message, trace_id, data]
+      properties:
+        code: {type: integer, enum: [0]}
+        message: {type: string}
+        trace_id: {type: string}
+        request_id: {type: string}
+        data: {$ref: '#/components/schemas/RouteInfo'}
+    RouteInput:
+      type: object
+      additionalProperties: false
+      required: [code, name, capability, method, path, route_group, visibility, billing_mode]
+      properties:
+        code: {type: string, minLength: 1, maxLength: 100}
+        name: {type: string, minLength: 1, maxLength: 200}
+        capability: {type: string, minLength: 1, maxLength: 100}
+        route_type: {type: string, enum: [native, proxy], default: native}
+        integration_id: {type: integer, format: int64, nullable: true}
+        endpoint_id: {type: integer, format: int64, nullable: true}
+        method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}
+        path: {type: string, pattern: '^/open/v1/'}
+        route_group: {type: string}
+        visibility: {type: string, enum: [public, private]}
+        status: {type: string, enum: [enabled, disabled]}
+        billing_mode: {type: string, enum: [free, per_call, package]}
+        price_cents: {type: integer, format: int64, minimum: 0}
+        units_per_call: {type: integer, format: int64, minimum: 1}
+        currency: {type: string}
+        version: {type: integer, minimum: 1}
+    RouteInfo:
+      type: object
+      additionalProperties: false
+      required: [id, created_by, code, name, capability, route_type, integration_id, integration_name, endpoint_id, endpoint_code, method, path, route_group, visibility, status, billing_mode, price_cents, units_per_call, currency, version]
+      properties:
+        id: {type: integer, format: int64}
+        created_by: {type: integer, format: int64}
+        code: {type: string}
+        name: {type: string}
+        capability: {type: string}
+        route_type: {type: string, enum: [native, proxy]}
+        integration_id: {type: integer, format: int64, nullable: true}
+        integration_name: {type: string, nullable: true}
+        endpoint_id: {type: integer, format: int64, nullable: true}
+        endpoint_code: {type: string, nullable: true}
+        method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}
+        path: {type: string}
+        route_group: {type: string}
+        visibility: {type: string}
+        status: {type: string}
+        billing_mode: {type: string}
+        price_cents: {type: integer, format: int64}
+        units_per_call: {type: integer, format: int64}
+        currency: {type: string}
+        version: {type: integer}
     ClientInfoEnvelope:
       type: object
       additionalProperties: false
@@ -158,7 +282,7 @@ components:
         route_id: {type: integer, format: int64}
         route_code: {type: string}
         route_name: {type: string}
-        method: {type: string, enum: [GET, HEAD]}
+        method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}
         path: {type: string}
         status: {type: string, enum: [active, suspended]}
         quota_daily: {type: integer, format: int64}

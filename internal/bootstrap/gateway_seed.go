@@ -17,7 +17,7 @@ func SeedGatewayRoutes(ctx context.Context, database *db.DB, platformTenantID in
 		return errors.New("gateway seed platform tenant is required")
 	}
 	route := gateway.Route{TenantID: platformTenantID, Code: "usage.read", Name: "用量查询",
-		Capability: "usage.read", Method: "GET", Path: "/open/v1/usage", RouteGroup: "usage",
+		Capability: "usage.read", RouteType: "native", Method: "GET", Path: "/open/v1/usage", RouteGroup: "usage",
 		Visibility: "public", Status: "enabled", BillingMode: "free", UnitsPerCall: 1, Currency: "CNY", Version: 1}
 	q, cancel := database.WithContext(ctx)
 	defer cancel()
