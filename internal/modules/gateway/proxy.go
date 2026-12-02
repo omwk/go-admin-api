@@ -17,6 +17,13 @@ func (e proxyValidationError) Error() string { return e.message }
 func (h *OpenHandler) proxyRoute(w http.ResponseWriter, r *http.Request, traceID, requestID string, principal Principal, route Route, pathValues map[string]string) {
 	call := h.calls.NewCall(principal, route, traceID, requestID, h.auth.source(r))
 	w.Header().Set("X-Call-Id", call.ID)
+	if trial, ok := r.Context().Value(trialContextKey{}).(trialContext); ok {
+		call.ChargeSource = "manual_test"
+		if route.ID != trial.route.ID || principal.ClientID != trial.client.ID {
+			h.write(w, traceID, requestID, nil, RouteUnavailable())
+			return
+		}
+	}
 	if route.RouteType != "proxy" || route.TenantID != principal.TenantID || route.IntegrationID == nil || route.EndpointID == nil || h.proxy == nil {
 		h.write(w, traceID, requestID, nil, RouteUnavailable())
 		return
