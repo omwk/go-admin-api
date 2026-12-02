@@ -50,9 +50,7 @@ func (s *Service) Debug(ctx context.Context, actor Actor, id, eid int64, input D
 	if err != nil {
 		return DebugResult{}, invalid()
 	}
-	if len(body) > 0 {
-		req.Header.Set("Content-Type", "application/json")
-	}
+	applyHeaders(req, row.Headers, endpoint.Headers, len(body) > 0)
 	applyAuth(req, creds, row.AuthType)
 	started := s.now()
 	resp, callErr := client.Do(req)
@@ -63,6 +61,7 @@ func (s *Service) Debug(ctx context.Context, actor Actor, id, eid int64, input D
 	result := DebugResult{LatencyMS: elapsed}
 	result.Request.Method = endpoint.Method
 	result.Request.Path = target.EscapedPath()
+	result.Request.Headers = debugHeaders(req.Header, creds, row.AuthType)
 	if callErr == nil {
 		defer resp.Body.Close()
 		code = resp.StatusCode
@@ -87,6 +86,21 @@ func (s *Service) Debug(ctx context.Context, actor Actor, id, eid int64, input D
 		return DebugResult{}, err
 	}
 	return result, nil
+}
+
+func debugHeaders(headers http.Header, credentials map[string]string, authType string) map[string]string {
+	visible := make(map[string]string, len(headers))
+	credentialName := ""
+	if authType == "api_key" && credentials["location"] == "header" {
+		credentialName = credentials["name"]
+	}
+	for name, values := range headers {
+		if strings.EqualFold(name, "Authorization") || (credentialName != "" && strings.EqualFold(name, credentialName)) || len(values) == 0 {
+			continue
+		}
+		visible[name] = strings.Join(values, ", ")
+	}
+	return visible
 }
 
 func (s *Service) recordDebug(ctx context.Context, actor Actor, id, eid int64, traceID string, code int, elapsed int64, reqBytes, respBytes int, callErr error) error {

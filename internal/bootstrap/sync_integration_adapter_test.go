@@ -138,9 +138,11 @@ func attachIntegrationOrderSync(t *testing.T, f *syncFixture, baseURL, authType 
 	service, err := integration.NewService(store, f.sealer, true, time.Now)
 	require.NoError(t, err)
 	actor := integration.Actor{TenantID: f.actor.TenantID, UserID: f.actor.UserID}
-	def, err := service.Create(f.ctx, actor, integration.Input{Name: "integration orders", BaseURL: baseURL, AuthType: authType, Credentials: credentials})
+	def, err := service.Create(f.ctx, actor, integration.Input{Name: "integration orders", BaseURL: baseURL, AuthType: authType, Credentials: credentials,
+		Headers: map[string]string{"X-Integration-Test": "integration"}})
 	require.NoError(t, err)
 	_, err = service.SaveEndpoint(f.ctx, actor, def.ID, 0, integration.EndpointInput{Code: "orders", Name: "Orders", Method: http.MethodGet, Path: "/orders",
+		Headers:  map[string]string{"X-Endpoint-Test": "endpoint"},
 		Resource: "order", ExternalIDPath: "external_order_id", PaginationMode: "cursor", CursorPath: "next"})
 	require.NoError(t, err)
 	platform := readIntegrationPlatform(f.ctx, t, store, def.ID)
@@ -165,10 +167,11 @@ func TestSyncIntegrationConfiguredOrdersPersistThroughEngine(t *testing.T) {
 	credential := f.randomValue(t)
 	payload := orderDetailPayload(t, "external-01", 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/orders" || r.Header.Get("Authorization") != "Bearer "+credential {
+		if r.URL.Path != "/orders" || r.Header.Get("Authorization") != "Bearer "+credential || r.Header.Get("X-Integration-Test") != "integration" || r.Header.Get("X-Endpoint-Test") != "endpoint" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		t.Logf("httptest received headers X-Integration-Test=%q X-Endpoint-Test=%q Authorization=%q", r.Header.Get("X-Integration-Test"), r.Header.Get("X-Endpoint-Test"), "configured bearer")
 		if _, err := fmt.Fprintf(w, `{"data":[%s]}`, payload); err != nil {
 			t.Error("failed to send order response")
 		}

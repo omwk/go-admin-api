@@ -137,9 +137,7 @@ func (a *SyncAdapter) request(ctx context.Context, endpoint Endpoint, input conn
 	if err != nil {
 		return nil, syncFailure(connector.ErrInvalidRequest)
 	}
-	if len(body) > 0 {
-		req.Header.Set("Content-Type", "application/json")
-	}
+	applyHeaders(req, a.definition.Headers, endpoint.Headers, len(body) > 0)
 	if err := a.authenticate(req); err != nil {
 		return nil, err
 	}

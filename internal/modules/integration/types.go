@@ -13,6 +13,7 @@ type Definition struct {
 	TenantID       int64
 	Name           string
 	BaseURL        string
+	Headers        map[string]string
 	AuthType       string
 	AuthCipher     []byte
 	AuthNonce      []byte
@@ -35,31 +36,33 @@ type CredentialView struct {
 
 // View is the public projection for create and detail responses.
 type View struct {
-	ID          int64          `json:"id"`
-	Name        string         `json:"name"`
-	BaseURL     string         `json:"base_url"`
-	AuthType    string         `json:"auth_type"`
-	Credentials CredentialView `json:"credentials"`
-	TimeoutMS   int            `json:"timeout_ms"`
-	RetryMax    int            `json:"retry_max"`
-	QPSLimit    int            `json:"qps_limit"`
-	Status      string         `json:"status"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
+	ID          int64             `json:"id"`
+	Name        string            `json:"name"`
+	BaseURL     string            `json:"base_url"`
+	Headers     map[string]string `json:"headers"`
+	AuthType    string            `json:"auth_type"`
+	Credentials CredentialView    `json:"credentials"`
+	TimeoutMS   int               `json:"timeout_ms"`
+	RetryMax    int               `json:"retry_max"`
+	QPSLimit    int               `json:"qps_limit"`
+	Status      string            `json:"status"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
 }
 
 // ListView omits credential details entirely.
 type ListView struct {
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	BaseURL   string    `json:"base_url"`
-	AuthType  string    `json:"auth_type"`
-	TimeoutMS int       `json:"timeout_ms"`
-	RetryMax  int       `json:"retry_max"`
-	QPSLimit  int       `json:"qps_limit"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        int64             `json:"id"`
+	Name      string            `json:"name"`
+	BaseURL   string            `json:"base_url"`
+	Headers   map[string]string `json:"headers"`
+	AuthType  string            `json:"auth_type"`
+	TimeoutMS int               `json:"timeout_ms"`
+	RetryMax  int               `json:"retry_max"`
+	QPSLimit  int               `json:"qps_limit"`
+	Status    string            `json:"status"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
 }
 
 // Page contains tenant-scoped results and pagination metadata.
@@ -74,6 +77,7 @@ type Page struct {
 type Input struct {
 	Name        string            `json:"name"`
 	BaseURL     string            `json:"base_url"`
+	Headers     map[string]string `json:"headers"`
 	AuthType    string            `json:"auth_type"`
 	Credentials map[string]string `json:"credentials"`
 	TimeoutMS   int               `json:"timeout_ms"`
@@ -86,6 +90,7 @@ type Input struct {
 type UpdateInput struct {
 	Name        string            `json:"name"`
 	BaseURL     string            `json:"base_url"`
+	Headers     map[string]string `json:"headers"`
 	AuthType    *string           `json:"auth_type"`
 	Credentials map[string]string `json:"credentials"`
 	TimeoutMS   int               `json:"timeout_ms"`

@@ -19,6 +19,7 @@ type endpointRow struct {
 	Name           string
 	Method         string
 	Path           string
+	Headers        []byte
 	Parameters     []byte
 	BodyTemplate   []byte
 	ResponseSample []byte
@@ -34,6 +35,10 @@ type endpointRow struct {
 }
 
 func endpointFromRow(r endpointRow) (integration.Endpoint, error) {
+	var headers map[string]string
+	if len(r.Headers) > 0 && json.Unmarshal(r.Headers, &headers) != nil {
+		return integration.Endpoint{}, integration.ErrUnavailable()
+	}
 	var params []integration.Parameter
 	if err := json.Unmarshal(r.Parameters, &params); err != nil {
 		return integration.Endpoint{}, integration.ErrUnavailable()
@@ -44,20 +49,20 @@ func endpointFromRow(r endpointRow) (integration.Endpoint, error) {
 	}
 	return integration.Endpoint{
 		ID: r.ID, IntegrationID: r.IntegrationID, Code: r.Code, Name: r.Name, Method: r.Method, Path: r.Path,
-		Parameters: params, BodyTemplate: r.BodyTemplate, ResponseSample: r.ResponseSample, PaginationMode: r.PaginationMode,
+		Parameters: params, Headers: headers, BodyTemplate: r.BodyTemplate, ResponseSample: r.ResponseSample, PaginationMode: r.PaginationMode,
 		CursorPath: r.CursorPath, OffsetParam: r.OffsetParam, Resource: resource, ItemsPath: r.ItemsPath, ExternalIDPath: r.ExternalIDPath,
 		Status: r.Status, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}, nil
 }
 
-const endpointColumns = "id,tenant_id,integration_id,code,name,method,path,parameters,body_template,response_sample,pagination_mode,cursor_path,offset_param,resource,items_path,external_id_path,status,created_at,updated_at"
+const endpointColumns = "id,tenant_id,integration_id,code,name,method,path,headers,parameters,body_template,response_sample,pagination_mode,cursor_path,offset_param,resource,items_path,external_id_path,status,created_at,updated_at"
 
 // SyncEndpoints loads only enabled synchronization endpoints and their executable configuration.
 func (s *integrationStore) SyncEndpoints(ctx context.Context, tenant, id int64) ([]integration.Endpoint, error) {
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	var rows []endpointRow
-	const columns = "id,integration_id,code,method,path,parameters,body_template,pagination_mode,cursor_path,offset_param,resource,items_path,external_id_path,status"
+	const columns = "id,integration_id,code,method,path,headers,parameters,body_template,pagination_mode,cursor_path,offset_param,resource,items_path,external_id_path,status"
 	err := q.Table("integration_endpoint").Select(columns).
 		Where("tenant_id=? AND integration_id=? AND status='active' AND resource IS NOT NULL", tenant, id).
 		Order("resource").Find(&rows).Error
@@ -109,7 +114,11 @@ func (s *integrationStore) SaveEndpoint(ctx context.Context, tenant, id, eid int
 	if err != nil {
 		return integration.Endpoint{}, integration.ErrInvalid()
 	}
-	row := endpointRow{TenantID: tenant, IntegrationID: id, Code: in.Code, Name: in.Name, Method: in.Method, Path: in.Path, Parameters: params, BodyTemplate: in.BodyTemplate, ResponseSample: in.ResponseSample, PaginationMode: in.PaginationMode, CursorPath: in.CursorPath, OffsetParam: in.OffsetParam, Status: in.Status}
+	headers, err := json.Marshal(in.Headers)
+	if err != nil {
+		return integration.Endpoint{}, integration.ErrInvalid()
+	}
+	row := endpointRow{TenantID: tenant, IntegrationID: id, Code: in.Code, Name: in.Name, Method: in.Method, Path: in.Path, Headers: headers, Parameters: params, BodyTemplate: in.BodyTemplate, ResponseSample: in.ResponseSample, PaginationMode: in.PaginationMode, CursorPath: in.CursorPath, OffsetParam: in.OffsetParam, Status: in.Status}
 	row.ItemsPath, row.ExternalIDPath = in.ItemsPath, in.ExternalIDPath
 	if in.Resource != "" {
 		row.Resource = &in.Resource
@@ -124,7 +133,7 @@ func (s *integrationStore) SaveEndpoint(ctx context.Context, tenant, id, eid int
 		err = q.Table("integration_endpoint").Create(&row).Error
 	} else {
 		result := q.Table("integration_endpoint").Where("tenant_id=? AND integration_id=? AND id=? AND status<>'deleted'", tenant, id, eid).Updates(map[string]any{
-			"code": row.Code, "name": row.Name, "method": row.Method, "path": row.Path, "parameters": row.Parameters,
+			"code": row.Code, "name": row.Name, "method": row.Method, "path": row.Path, "headers": row.Headers, "parameters": row.Parameters,
 			"body_template": row.BodyTemplate, "response_sample": row.ResponseSample, "pagination_mode": row.PaginationMode,
 			"cursor_path": row.CursorPath, "offset_param": row.OffsetParam, "resource": row.Resource,
 			"items_path": row.ItemsPath, "external_id_path": row.ExternalIDPath, "status": row.Status, "updated_at": gorm.Expr("now()"),

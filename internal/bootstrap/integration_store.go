@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -23,6 +24,7 @@ type integrationRow struct {
 	TenantID       int64     `gorm:"column:tenant_id"`
 	Name           string    `gorm:"column:name"`
 	BaseURL        string    `gorm:"column:base_url"`
+	Headers        []byte    `gorm:"column:headers"`
 	AuthType       string    `gorm:"column:auth_type"`
 	AuthCipher     []byte    `gorm:"column:auth_config_enc"`
 	AuthNonce      []byte    `gorm:"column:auth_nonce"`
@@ -36,7 +38,7 @@ type integrationRow struct {
 	UpdatedAt      time.Time `gorm:"column:updated_at"`
 }
 
-const integrationColumns = "id,tenant_id,name,base_url,auth_type,auth_config_enc,auth_nonce,auth_key_version,timeout_ms,retry_max,qps_limit,status,created_by,created_at,updated_at"
+const integrationColumns = "id,tenant_id,name,base_url,headers,auth_type,auth_config_enc,auth_nonce,auth_key_version,timeout_ms,retry_max,qps_limit,status,created_by,created_at,updated_at"
 
 func (s *integrationStore) Transaction(ctx context.Context, fn func(context.Context) error) error {
 	return s.database.Transaction(ctx, fn)
@@ -82,7 +84,11 @@ func (s *integrationStore) Lock(ctx context.Context, tenantID, id int64) (integr
 func (s *integrationStore) Create(ctx context.Context, definition *integration.Definition) error {
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
-	row := integrationRow{TenantID: definition.TenantID, Name: definition.Name, BaseURL: definition.BaseURL, AuthType: definition.AuthType,
+	headers, err := json.Marshal(definition.Headers)
+	if err != nil {
+		return integration.ErrInvalid()
+	}
+	row := integrationRow{TenantID: definition.TenantID, Name: definition.Name, BaseURL: definition.BaseURL, Headers: headers, AuthType: definition.AuthType,
 		TimeoutMS: definition.TimeoutMS, RetryMax: definition.RetryMax, QPSLimit: definition.QPSLimit, Status: definition.Status, CreatedBy: definition.CreatedBy}
 	if err := q.Table("integration").Create(&row).Error; err != nil {
 		return integrationDBError(err)
@@ -94,8 +100,13 @@ func (s *integrationStore) Create(ctx context.Context, definition *integration.D
 func (s *integrationStore) Update(ctx context.Context, tenantID, id int64, input integration.Input) (integration.Definition, error) {
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
+	headers, err := json.Marshal(input.Headers)
+	if err != nil {
+		return integration.Definition{}, integration.ErrInvalid()
+	}
 	result := q.Table("integration").Where("tenant_id=? AND id=? AND status<>'deleted'", tenantID, id).Updates(map[string]any{
 		"name": input.Name, "base_url": input.BaseURL, "auth_type": input.AuthType, "timeout_ms": input.TimeoutMS,
+		"headers":   headers,
 		"retry_max": input.RetryMax, "qps_limit": input.QPSLimit, "status": input.Status, "updated_at": gorm.Expr("now()"),
 	})
 	if err := integrationMutationError(result); err != nil {
@@ -169,7 +180,12 @@ func integrationDefinitions(rows []integrationRow) []integration.Definition {
 }
 
 func integrationDefinition(row integrationRow) integration.Definition {
+	var headers map[string]string
+	if len(row.Headers) > 0 && json.Unmarshal(row.Headers, &headers) != nil {
+		headers = map[string]string{}
+	}
 	return integration.Definition{ID: row.ID, TenantID: row.TenantID, Name: row.Name, BaseURL: row.BaseURL, AuthType: row.AuthType,
+		Headers:    headers,
 		AuthCipher: row.AuthCipher, AuthNonce: row.AuthNonce, AuthKeyVersion: row.AuthKeyVersion, TimeoutMS: row.TimeoutMS,
 		RetryMax: row.RetryMax, QPSLimit: row.QPSLimit, Status: row.Status, CreatedBy: row.CreatedBy,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}

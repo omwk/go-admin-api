@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -277,6 +278,52 @@ func TestIntegrationEndpointDebugIntegrationMetadataOnly(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, deletedEndpoint.Code)
 	deletedIntegration, _ := f.request(t, http.MethodDelete, fmt.Sprintf("/integrations/%d", definition.ID), nil)
 	require.Equal(t, http.StatusNoContent, deletedIntegration.Code)
+}
+
+func TestIntegrationCustomHeadersReservedHeadersIntegration(t *testing.T) {
+	f := newIntegrationHTTPFixture(t, true)
+	created, envelope := f.request(t, http.MethodPost, "/integrations", f.input("reserved headers", "https://1.1.1.1"))
+	require.Equal(t, http.StatusCreated, created.Code)
+	var definition integration.View
+	require.NoError(t, json.Unmarshal(envelope.Data, &definition))
+	for _, name := range []string{"Host", "Content-Length", "Transfer-Encoding", "Connection", "Authorization", "Cookie", "Set-Cookie"} {
+		input := map[string]any{"code": "forbidden." + strings.ToLower(name), "name": "Forbidden header", "method": "GET", "path": "/resource", "headers": map[string]string{name: "value"}}
+		response, _ := f.request(t, http.MethodPost, fmt.Sprintf("/integrations/%d/endpoints", definition.ID), input)
+		require.Equal(t, http.StatusBadRequest, response.Code, name)
+		require.Contains(t, response.Body.String(), name)
+		t.Logf("reserved header %s returned HTTP %d and named the header", name, response.Code)
+	}
+}
+
+func TestIntegrationCustomHeadersAuditIntegration(t *testing.T) {
+	f := newIntegrationHTTPFixture(t, true)
+	created, envelope := f.request(t, http.MethodPost, "/integrations", f.input("header audit", "https://1.1.1.1"))
+	require.Equal(t, http.StatusCreated, created.Code)
+	var definition integration.View
+	require.NoError(t, json.Unmarshal(envelope.Data, &definition))
+	update := map[string]any{"name": definition.Name, "base_url": definition.BaseURL, "headers": map[string]string{"X-Private-Marker": "integration-secret-value"}, "timeout_ms": 10000, "retry_max": 0, "qps_limit": 0, "status": "active"}
+	response, _ := f.request(t, http.MethodPut, fmt.Sprintf("/integrations/%d", definition.ID), update)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	endpoint := map[string]any{"code": "audit.headers", "name": "Audit headers", "method": "GET", "path": "/resource", "headers": map[string]string{"X-Endpoint-Marker": "endpoint-secret-value"}}
+	response, endpointEnvelope := f.request(t, http.MethodPost, fmt.Sprintf("/integrations/%d/endpoints", definition.ID), endpoint)
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	var saved integration.Endpoint
+	require.NoError(t, json.Unmarshal(endpointEnvelope.Data, &saved))
+	endpoint["headers"] = map[string]string{"X-Endpoint-Marker-Renamed": "endpoint-secret-value-updated"}
+	response, _ = f.request(t, http.MethodPut, fmt.Sprintf("/integrations/%d/endpoints/%d", definition.ID, saved.ID), endpoint)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var snapshots []struct{ Before, After json.RawMessage }
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	require.NoError(t, q.Table("audit_log").Select(`"before", "after"`).Where("resource_id IN (?, ?) AND action IN ('integration.update','integration.endpoint.update')", fmt.Sprint(definition.ID), fmt.Sprint(saved.ID)).Find(&snapshots).Error)
+	require.Len(t, snapshots, 2)
+	combined := string(snapshots[0].Before) + string(snapshots[0].After) + string(snapshots[1].Before) + string(snapshots[1].After)
+	require.Contains(t, combined, "X-Private-Marker")
+	require.Contains(t, combined, "X-Endpoint-Marker")
+	require.Contains(t, combined, "X-Endpoint-Marker-Renamed")
+	require.NotContains(t, combined, "integration-secret-value")
+	require.NotContains(t, combined, "endpoint-secret-value")
+	t.Log("integration and endpoint audit snapshots contain header names only")
 }
 
 func createIntegrationDebugFixture(t *testing.T, f *integrationHTTPFixture, baseURL string) (integration.View, integration.Endpoint) {

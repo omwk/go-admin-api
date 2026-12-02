@@ -48,10 +48,12 @@ func (s *endpointMemoryStore) ListCalls(_ context.Context, filter CallFilter) (C
 
 func TestDebugRendersDeclaredValuesSendsAuthAndStoresMetadataOnly(t *testing.T) {
 	apiKey := randomTestSecret(t)
-	var gotPath, gotAuth, gotBody string
+	var gotPath, gotAuth, gotBody, gotAccept, gotEndpointHeader string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.RequestURI()
 		gotAuth = r.Header.Get("X-API-Key")
+		gotAccept = r.Header.Get("Accept")
+		gotEndpointHeader = r.Header.Get("X-Endpoint")
 		raw, _ := io.ReadAll(r.Body)
 		gotBody = string(raw)
 		if _, err := w.Write([]byte(`{"ok":true}`)); err != nil {
@@ -59,23 +61,29 @@ func TestDebugRendersDeclaredValuesSendsAuthAndStoresMetadataOnly(t *testing.T) 
 		}
 	}))
 	defer server.Close()
-	base := &memoryStore{row: Definition{ID: 7, TenantID: 1, BaseURL: server.URL, AuthType: "api_key", Status: "active"}}
+	base := &memoryStore{row: Definition{ID: 7, TenantID: 1, BaseURL: server.URL, AuthType: "api_key", Status: "active", Headers: map[string]string{"Accept": "application/json", "X-API-Key": "unsafe-placeholder"}}}
 	sealer, err := kernelcrypto.NewKeyring(map[int][]byte{1: make([]byte, 32)}, 1)
 	require.NoError(t, err)
 	cipher, nonce, version, err := sealer.Seal([]byte(`{"location":"header","name":"X-API-Key","value":"`+apiKey+`"}`), credentialAAD(1, 7))
 	require.NoError(t, err)
 	base.row.AuthCipher, base.row.AuthNonce, base.row.AuthKeyVersion = cipher, nonce, version
-	store := &endpointMemoryStore{memoryStore: base, endpoint: Endpoint{ID: 9, IntegrationID: 7, Method: "POST", Path: "/v1/orders/{order_id}", Parameters: []Parameter{{Name: "order_id", In: "path", Required: true, Type: "string"}, {Name: "page", In: "query", Type: "integer"}, {Name: "state", In: "body", Type: "string"}}, BodyTemplate: json.RawMessage(`{"state":"{{state}}","fixed":20}`)}}
+	store := &endpointMemoryStore{memoryStore: base, endpoint: Endpoint{ID: 9, IntegrationID: 7, Method: "POST", Path: "/v1/orders/{order_id}", Headers: map[string]string{"X-Endpoint": "endpoint"}, Parameters: []Parameter{{Name: "order_id", In: "path", Required: true, Type: "string"}, {Name: "page", In: "query", Type: "integer"}, {Name: "state", In: "body", Type: "string"}}, BodyTemplate: json.RawMessage(`{"state":"{{state}}","fixed":20}`)}}
 	svc, err := NewService(store, sealer, true, time.Now)
 	require.NoError(t, err)
 	out, err := svc.Debug(context.Background(), Actor{TenantID: 1, UserID: 2}, 7, 9, DebugInput{Values: map[string]any{"order_id": "A-1", "page": float64(2), "state": "ready"}}, "trace-safe")
 	require.NoError(t, err)
 	require.Equal(t, "/v1/orders/A-1?page=2", gotPath)
 	require.Equal(t, apiKey, gotAuth)
-	t.Log("test server received and validated X-API-Key header")
+	require.Equal(t, "application/json", gotAccept)
+	require.Equal(t, "endpoint", gotEndpointHeader)
+	t.Logf("test server received Accept=%q X-Endpoint=%q and configured X-API-Key", gotAccept, gotEndpointHeader)
 	require.JSONEq(t, `{"state":"ready","fixed":20}`, gotBody)
 	require.JSONEq(t, `{"ok":true}`, string(mustJSON(t, out.Response)))
 	require.Equal(t, "/v1/orders/A-1", out.Request.Path)
+	require.Equal(t, "application/json", out.Request.Headers["Accept"])
+	require.Equal(t, "endpoint", out.Request.Headers["X-Endpoint"])
+	require.NotContains(t, out.Request.Headers, "Authorization")
+	require.NotContains(t, out.Request.Headers, "X-API-Key")
 	require.NotContains(t, string(mustJSON(t, out)), apiKey)
 	require.Equal(t, "trace-safe", store.call.TraceID)
 	require.Equal(t, "debug", store.call.Caller)

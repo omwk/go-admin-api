@@ -40,6 +40,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, input Input) (View, e
 	var row Definition
 	err = s.store.Transaction(ctx, func(tx context.Context) error {
 		row = Definition{TenantID: actor.TenantID, Name: input.Name, BaseURL: input.BaseURL, AuthType: input.AuthType,
+			Headers:   cloneHeaders(input.Headers),
 			TimeoutMS: input.TimeoutMS, RetryMax: input.RetryMax, QPSLimit: input.QPSLimit, Status: input.Status, CreatedBy: actor.UserID}
 		if err := s.store.Create(tx, &row); err != nil {
 			return err
@@ -106,6 +107,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, update Upda
 		return View{}, invalid()
 	}
 	input := Input{Name: update.Name, BaseURL: update.BaseURL, AuthType: authType, Credentials: update.Credentials,
+		Headers:   update.Headers,
 		TimeoutMS: update.TimeoutMS, RetryMax: update.RetryMax, QPSLimit: update.QPSLimit, Status: update.Status}
 	validateCredentialsOnUpdate := len(input.Credentials) > 0 || authType == "none"
 	if !validateCredentialsOnUpdate {
