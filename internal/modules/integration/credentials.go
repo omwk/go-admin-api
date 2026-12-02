@@ -35,6 +35,10 @@ func (s *Service) validateInput(ctx context.Context, input Input) (Input, error)
 		return Input{}, err
 	}
 	input.Credentials = credentials
+	input.Headers, err = validateHeaders(input.Headers)
+	if err != nil {
+		return Input{}, err
+	}
 	return input, nil
 }
 
@@ -117,7 +121,7 @@ func (s *Service) openCredentials(row Definition) (map[string]string, error) {
 }
 
 func (s *Service) view(row Definition, credentials map[string]string) (View, error) {
-	return View{ID: row.ID, Name: row.Name, BaseURL: row.BaseURL, AuthType: row.AuthType, Credentials: mask(row.AuthType, credentials),
+	return View{ID: row.ID, Name: row.Name, BaseURL: row.BaseURL, Headers: cloneHeaders(row.Headers), AuthType: row.AuthType, Credentials: mask(row.AuthType, credentials),
 		TimeoutMS: row.TimeoutMS, RetryMax: row.RetryMax, QPSLimit: row.QPSLimit, Status: row.Status,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}, nil
 }
@@ -146,13 +150,13 @@ func secretValue(authType string, values map[string]string) string {
 }
 
 func listView(row Definition) ListView {
-	return ListView{ID: row.ID, Name: row.Name, BaseURL: row.BaseURL, AuthType: row.AuthType, TimeoutMS: row.TimeoutMS,
+	return ListView{ID: row.ID, Name: row.Name, BaseURL: row.BaseURL, Headers: cloneHeaders(row.Headers), AuthType: row.AuthType, TimeoutMS: row.TimeoutMS,
 		RetryMax: row.RetryMax, QPSLimit: row.QPSLimit, Status: row.Status, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 }
 
 func safeSnapshot(row Definition) map[string]any {
 	return map[string]any{"name": row.Name, "base_url": baseURLOrigin(row.BaseURL), "auth_type": row.AuthType, "timeout_ms": row.TimeoutMS,
-		"retry_max": row.RetryMax, "qps_limit": row.QPSLimit, "status": row.Status}
+		"retry_max": row.RetryMax, "qps_limit": row.QPSLimit, "status": row.Status, "headers": headerNames(row.Headers)}
 }
 
 func baseURLOrigin(raw string) string {

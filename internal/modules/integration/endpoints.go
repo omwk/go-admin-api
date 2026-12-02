@@ -18,42 +18,44 @@ type Parameter struct {
 
 // EndpointInput defines a fixed request shape and its declared parameters.
 type EndpointInput struct {
-	Code           string          `json:"code"`
-	Name           string          `json:"name"`
-	Method         string          `json:"method"`
-	Path           string          `json:"path"`
-	Parameters     []Parameter     `json:"parameters"`
-	BodyTemplate   json.RawMessage `json:"body_template"`
-	ResponseSample json.RawMessage `json:"response_sample"`
-	PaginationMode string          `json:"pagination_mode"`
-	CursorPath     string          `json:"cursor_path"`
-	OffsetParam    string          `json:"offset_param"`
-	Resource       string          `json:"resource"`
-	ItemsPath      string          `json:"items_path"`
-	ExternalIDPath string          `json:"external_id_path"`
-	Status         string          `json:"status"`
+	Code           string            `json:"code"`
+	Name           string            `json:"name"`
+	Method         string            `json:"method"`
+	Path           string            `json:"path"`
+	Headers        map[string]string `json:"headers"`
+	Parameters     []Parameter       `json:"parameters"`
+	BodyTemplate   json.RawMessage   `json:"body_template"`
+	ResponseSample json.RawMessage   `json:"response_sample"`
+	PaginationMode string            `json:"pagination_mode"`
+	CursorPath     string            `json:"cursor_path"`
+	OffsetParam    string            `json:"offset_param"`
+	Resource       string            `json:"resource"`
+	ItemsPath      string            `json:"items_path"`
+	ExternalIDPath string            `json:"external_id_path"`
+	Status         string            `json:"status"`
 }
 
 // Endpoint is a tenant-scoped endpoint definition.
 type Endpoint struct {
-	ID             int64           `json:"id"`
-	IntegrationID  int64           `json:"integration_id"`
-	Code           string          `json:"code"`
-	Name           string          `json:"name"`
-	Method         string          `json:"method"`
-	Path           string          `json:"path"`
-	Parameters     []Parameter     `json:"parameters"`
-	BodyTemplate   json.RawMessage `json:"body_template,omitempty"`
-	ResponseSample json.RawMessage `json:"response_sample,omitempty"`
-	PaginationMode string          `json:"pagination_mode"`
-	CursorPath     string          `json:"cursor_path,omitempty"`
-	OffsetParam    string          `json:"offset_param,omitempty"`
-	Resource       string          `json:"resource,omitempty"`
-	ItemsPath      string          `json:"items_path,omitempty"`
-	ExternalIDPath string          `json:"external_id_path,omitempty"`
-	Status         string          `json:"status"`
-	CreatedAt      time.Time       `json:"created_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	ID             int64             `json:"id"`
+	IntegrationID  int64             `json:"integration_id"`
+	Code           string            `json:"code"`
+	Name           string            `json:"name"`
+	Method         string            `json:"method"`
+	Path           string            `json:"path"`
+	Headers        map[string]string `json:"headers"`
+	Parameters     []Parameter       `json:"parameters"`
+	BodyTemplate   json.RawMessage   `json:"body_template,omitempty"`
+	ResponseSample json.RawMessage   `json:"response_sample,omitempty"`
+	PaginationMode string            `json:"pagination_mode"`
+	CursorPath     string            `json:"cursor_path,omitempty"`
+	OffsetParam    string            `json:"offset_param,omitempty"`
+	Resource       string            `json:"resource,omitempty"`
+	ItemsPath      string            `json:"items_path,omitempty"`
+	ExternalIDPath string            `json:"external_id_path,omitempty"`
+	Status         string            `json:"status"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
 // EndpointRepository owns endpoint persistence and metadata-only call logging.
@@ -125,8 +127,9 @@ type DebugResult struct {
 	ResponseText string `json:"response_text,omitempty"`
 	Truncated    bool   `json:"truncated"`
 	Request      struct {
-		Method string `json:"method"`
-		Path   string `json:"path"`
+		Method  string            `json:"method"`
+		Path    string            `json:"path"`
+		Headers map[string]string `json:"headers"`
 	} `json:"request"`
 }
 
@@ -135,6 +138,11 @@ func (s *Service) SaveEndpoint(ctx context.Context, actor Actor, integrationID, 
 		return Endpoint{}, invalid()
 	}
 	input.BodyTemplate = normalizeTemplate(input.BodyTemplate)
+	var err error
+	input.Headers, err = validateHeaders(input.Headers)
+	if err != nil {
+		return Endpoint{}, err
+	}
 	if err := validateEndpoint(input); err != nil {
 		return Endpoint{}, err
 	}
@@ -147,11 +155,18 @@ func (s *Service) SaveEndpoint(ctx context.Context, actor Actor, integrationID, 
 		action = "integration.endpoint.update"
 	}
 	var out Endpoint
-	err := s.store.Transaction(ctx, func(tx context.Context) error {
+	err = s.store.Transaction(ctx, func(tx context.Context) error {
 		if _, err := s.store.Lock(tx, actor.TenantID, integrationID); err != nil {
 			return err
 		}
+		var before Endpoint
 		var err error
+		if endpointID > 0 {
+			before, err = repo.GetEndpoint(tx, actor.TenantID, integrationID, endpointID)
+			if err != nil {
+				return err
+			}
+		}
 		out, err = repo.SaveEndpoint(tx, actor.TenantID, integrationID, endpointID, input)
 		if err != nil {
 			return err
@@ -159,7 +174,11 @@ func (s *Service) SaveEndpoint(ctx context.Context, actor Actor, integrationID, 
 		if err := s.store.SyncPlatform(tx, actor.TenantID, integrationID); err != nil {
 			return err
 		}
-		return s.store.Audit(tx, event(actor, out.ID, action, nil, map[string]any{"integration_id": integrationID, "code": out.Code}))
+		var beforeSnapshot map[string]any
+		if endpointID > 0 {
+			beforeSnapshot = map[string]any{"headers": headerNames(before.Headers)}
+		}
+		return s.store.Audit(tx, event(actor, out.ID, action, beforeSnapshot, map[string]any{"integration_id": integrationID, "code": out.Code, "headers": headerNames(out.Headers)}))
 	})
 	if err != nil {
 		return Endpoint{}, err

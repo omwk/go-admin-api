@@ -170,7 +170,11 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/DebugInput'}
       responses:
-        '200': {description: Bounded response with a path-only request summary}
+        '200':
+          description: Bounded response with method, path, and sanitized request headers
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DebugResult'}
         '400': {description: Invalid values or unsafe outbound URL}
         '404': {description: Endpoint not found}
         '422': {description: OAuth client debugging is unavailable}
@@ -234,6 +238,7 @@ components:
       properties:
         name: {type: string, maxLength: 200}
         base_url: {type: string, format: uri}
+        headers: {$ref: '#/components/schemas/CustomHeaders'}
         auth_type: {type: string, enum: [none, api_key, bearer, basic, oauth2_client]}
         credentials: {type: object, additionalProperties: {type: string}}
         timeout_ms: {type: integer, minimum: 1000, maximum: 60000, default: 10000}
@@ -246,6 +251,7 @@ components:
       properties:
         name: {type: string, maxLength: 200}
         base_url: {type: string, format: uri}
+        headers: {$ref: '#/components/schemas/CustomHeaders'}
         auth_type: {type: string, enum: [none, api_key, bearer, basic, oauth2_client]}
         credentials: {type: object, additionalProperties: {type: string}}
         timeout_ms: {type: integer, minimum: 1000, maximum: 60000}
@@ -268,6 +274,7 @@ components:
         name: {type: string, maxLength: 200}
         method: {type: string, enum: [GET, POST, PUT, PATCH, DELETE]}
         path: {type: string, pattern: '^/'}
+        headers: {$ref: '#/components/schemas/CustomHeaders'}
         parameters: {type: array, items: {$ref: '#/components/schemas/Parameter'}}
         body_template:
           description: JSON template for POST, PUT, or PATCH. Top-level null, an empty string, an empty object, and an empty array are treated as omitted.
@@ -311,3 +318,17 @@ components:
       required: [values]
       properties:
         values: {type: object, additionalProperties: true}
+    DebugResult:
+      type: object
+      properties:
+        request:
+          type: object
+          required: [method, path, headers]
+          properties:
+            method: {type: string}
+            path: {type: string}
+            headers: {type: object, additionalProperties: {type: string}}
+    CustomHeaders:
+      type: object
+      maxProperties: 20
+      additionalProperties: {type: string, maxLength: 1024}
