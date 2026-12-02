@@ -81,9 +81,11 @@ func trialRequest(ctx context.Context, client Client, route Route, in TryInput, 
 	if err != nil {
 		return nil, Invalid()
 	}
-	capability, _, ok := matchCapability(r)
-	if !ok || capability.Code != route.Capability || capability.Path != route.Path {
-		return nil, Invalid()
+	if route.RouteType != "proxy" {
+		capability, _, ok := matchCapability(r)
+		if !ok || capability.Code != route.Capability || capability.Path != route.Path {
+			return nil, Invalid()
+		}
 	}
 	r.RemoteAddr = source
 	return r, nil

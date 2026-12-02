@@ -76,7 +76,7 @@ func TestGatewayProxyIntegrationUpstreamAndSanitizedLogs(t *testing.T) {
 	created, response := f.manage(t, http.MethodPost, "/api-routes", map[string]any{
 		"name": "Proxy fixture", "code": "proxy.fixture", "capability": "proxy.fixture", "route_type": "proxy",
 		"integration_id": integrationID, "endpoint_id": endpointID, "method": http.MethodGet,
-		"path": "/open/v1/proxy/:id", "route_group": "proxy", "visibility": "public", "status": "enabled", "billing_mode": "free",
+		"path": "/open/v1/proxy/:id", "route_group": "proxy", "visibility": "public", "status": "enabled", "billing_mode": "free", "units_per_call": 1,
 	}, "")
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	var createdRoute struct {
@@ -120,6 +120,70 @@ func TestGatewayProxyIntegrationUpstreamAndSanitizedLogs(t *testing.T) {
 	require.Equal(t, 409, errs.From(err).HTTPStatus)
 	require.NoError(t, f.gate.GrantRoute(f.ctx, f.gatewayActor(), f.client.ID, route.ID, "active", nil, gateway.QuotaLimits{}))
 	f.trialOpen.SetProxyExecutor(gatewayProxyExecutor{service: service})
+	invalidRoute := map[string]any{
+		"name": "Invalid proxy", "code": "proxy.invalid", "capability": "proxy.invalid", "route_type": "proxy",
+		"integration_id": integrationID, "endpoint_id": endpointID, "method": http.MethodGet,
+		"path": "/open/v1/proxy/invalid", "route_group": "proxy", "visibility": "public", "status": "enabled", "billing_mode": "metered", "units_per_call": 1,
+	}
+	invalidBilling, billingBody := f.manage(t, http.MethodPost, "/api-routes", invalidRoute, "")
+	require.Equal(t, http.StatusBadRequest, invalidBilling.Code, invalidBilling.Body.String())
+	require.JSONEq(t, `"计费方式必须是 free、per_call 或 package"`, string(billingBody["message"]))
+	t.Logf("#6 invalid billing mode: HTTP %d message=%s", invalidBilling.Code, billingBody["message"])
+	invalidRoute["billing_mode"] = "free"
+	invalidRoute["visibility"] = "xxx"
+	invalidVisibility, visibilityBody := f.manage(t, http.MethodPost, "/api-routes", invalidRoute, "")
+	require.Equal(t, http.StatusBadRequest, invalidVisibility.Code, invalidVisibility.Body.String())
+	require.JSONEq(t, `"可见性必须是 public 或 private"`, string(visibilityBody["message"]))
+	t.Logf("#7 invalid visibility: HTTP %d message=%s", invalidVisibility.Code, visibilityBody["message"])
+	invalidRoute["visibility"] = "public"
+	invalidRoute["price_cents"] = -1
+	invalidPrice, _ := f.manage(t, http.MethodPost, "/api-routes", invalidRoute, "")
+	require.Equal(t, http.StatusBadRequest, invalidPrice.Code, invalidPrice.Body.String())
+	invalidRoute["price_cents"] = 0
+	invalidRoute["units_per_call"] = 0
+	invalidUnits, _ := f.manage(t, http.MethodPost, "/api-routes", invalidRoute, "")
+	require.Equal(t, http.StatusBadRequest, invalidUnits.Code, invalidUnits.Body.String())
+
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	var metersBefore int64
+	require.NoError(t, q.Table("api_call_meter").Where("route_id=?", route.ID).Count(&metersBefore).Error)
+	trial, _ := f.manage(t, http.MethodPost, fmt.Sprintf("/api-clients/%d/try", f.client.ID), gateway.TryInput{
+		RouteID: route.ID, Path: "/open/v1/proxy/item-17", Query: map[string]string{"value": "trial-ok"},
+	}, "")
+	require.Equal(t, http.StatusOK, trial.Code, trial.Body.String())
+	var trialEnvelope struct {
+		Data gateway.TryResult `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(trial.Body.Bytes(), &trialEnvelope))
+	require.Equal(t, http.StatusOK, trialEnvelope.Data.StatusCode)
+	require.Equal(t, map[string]any{"value": "upstream-ok"}, trialEnvelope.Data.Response)
+	require.False(t, trialEnvelope.Data.Billing.Billed)
+	t.Logf("#1 proxy trial: status_code=%d response=%v", trialEnvelope.Data.StatusCode, trialEnvelope.Data.Response)
+	missingParam, missingBody := f.manage(t, http.MethodPost, fmt.Sprintf("/api-clients/%d/try", f.client.ID), gateway.TryInput{
+		RouteID: route.ID, Path: "/open/v1/proxy/item-17",
+	}, "")
+	require.Equal(t, http.StatusOK, missingParam.Code, missingParam.Body.String())
+	var missingResult gateway.TryResult
+	require.NoError(t, json.Unmarshal(missingBody["data"], &missingResult))
+	require.Equal(t, http.StatusBadRequest, missingResult.StatusCode)
+	require.Equal(t, 10001, missingResult.ErrorCode)
+	require.Equal(t, "必填参数 value 缺失", missingResult.Response.(map[string]any)["message"])
+	t.Logf("#2 missing proxy parameter: status_code=%d response=%v", missingResult.StatusCode, missingResult.Response)
+	require.NoError(t, f.gate.GrantRoute(f.ctx, f.gatewayActor(), f.client.ID, route.ID, "suspended", nil, gateway.QuotaLimits{}))
+	unauthorized, unauthorizedBody := f.manage(t, http.MethodPost, fmt.Sprintf("/api-clients/%d/try", f.client.ID), gateway.TryInput{
+		RouteID: route.ID, Path: "/open/v1/proxy/item-17", Query: map[string]string{"value": "trial-ok"},
+	}, "")
+	require.Equal(t, http.StatusOK, unauthorized.Code, unauthorized.Body.String())
+	var unauthorizedResult gateway.TryResult
+	require.NoError(t, json.Unmarshal(unauthorizedBody["data"], &unauthorizedResult))
+	require.Equal(t, http.StatusForbidden, unauthorizedResult.StatusCode)
+	t.Logf("#4 suspended proxy grant: status_code=%d", unauthorizedResult.StatusCode)
+	require.NoError(t, f.gate.GrantRoute(f.ctx, f.gatewayActor(), f.client.ID, route.ID, "active", nil, gateway.QuotaLimits{}))
+	var metersAfter int64
+	require.NoError(t, q.Table("api_call_meter").Where("route_id=?", route.ID).Count(&metersAfter).Error)
+	require.Equal(t, metersBefore, metersAfter)
+	t.Logf("#5 proxy trials: meter rows before=%d after=%d", metersBefore, metersAfter)
 
 	w, body := f.serve(t, f.sign(t, "/open/v1/proxy/item-17?unknown=query-marker", f.key.Secret))
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
@@ -128,8 +192,6 @@ func TestGatewayProxyIntegrationUpstreamAndSanitizedLogs(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 	require.JSONEq(t, `"必填参数 value 缺失"`, string(body["message"]))
 
-	q, cancel := f.database.WithContext(f.ctx)
-	defer cancel()
 	w, _ = f.serve(t, f.sign(t, "/open/v1/proxy/item-17?value=ok", f.key.Secret))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var successEnvelope map[string]any

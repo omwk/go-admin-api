@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/omwk/go-admin-api/internal/kernel/errs"
 	"github.com/omwk/go-admin-api/internal/kernel/httpx"
 	"github.com/omwk/go-admin-api/internal/kernel/idem"
 	"github.com/omwk/go-admin-api/internal/modules/identity"
@@ -268,7 +269,19 @@ func (h *AdminHandler) write(ctx context.Context, a Actor, r AdminRoute, id int6
 			name = *in.Name
 		}
 		route := Route{ID: id, Name: name, Code: in.Code, Capability: in.Capability, RouteType: in.RouteType, IntegrationID: in.IntegrationID, EndpointID: in.EndpointID, Method: in.Method, Path: in.Path, RouteGroup: in.RouteGroup, Visibility: in.Visibility, Status: status, BillingMode: in.BillingMode, Version: in.Version, PriceCents: in.PriceCents, UnitsPerCall: in.UnitsPerCall, Currency: in.Currency}
-		if err := validateRoute(route); err != nil || len(strings.TrimSpace(name)) == 0 || len(name) > 200 || in.Visibility != "public" && in.Visibility != "private" || status != "enabled" && status != "disabled" || id > 0 && in.Version <= 0 {
+		if in.BillingMode != "free" && in.BillingMode != "per_call" && in.BillingMode != "package" {
+			return nil, 0, errs.New(10001, 400, "计费方式必须是 free、per_call 或 package")
+		}
+		if in.Visibility != "public" && in.Visibility != "private" {
+			return nil, 0, errs.New(10001, 400, "可见性必须是 public 或 private")
+		}
+		if route.RouteType == "proxy" && route.PriceCents < 0 {
+			return nil, 0, errs.New(10001, 400, "代理路由价格不能小于 0")
+		}
+		if route.RouteType == "proxy" && route.UnitsPerCall <= 0 {
+			return nil, 0, errs.New(10001, 400, "代理路由每次调用单位数必须大于 0")
+		}
+		if err := validateRoute(route); err != nil || len(strings.TrimSpace(name)) == 0 || len(name) > 200 || status != "enabled" && status != "disabled" || id > 0 && in.Version <= 0 {
 			return nil, 0, Invalid()
 		}
 		out, err := h.management.SaveRoute(ctx, a, route)
