@@ -26,6 +26,7 @@ type EndpointInput struct {
 	Parameters     []Parameter       `json:"parameters"`
 	BodyTemplate   json.RawMessage   `json:"body_template"`
 	ResponseSample json.RawMessage   `json:"response_sample"`
+	ResponseNotes  map[string]string `json:"response_notes,omitempty"`
 	PaginationMode string            `json:"pagination_mode"`
 	CursorPath     string            `json:"cursor_path"`
 	OffsetParam    string            `json:"offset_param"`
@@ -47,6 +48,7 @@ type Endpoint struct {
 	Parameters     []Parameter       `json:"parameters"`
 	BodyTemplate   json.RawMessage   `json:"body_template,omitempty"`
 	ResponseSample json.RawMessage   `json:"response_sample,omitempty"`
+	ResponseNotes  map[string]string `json:"response_notes"`
 	PaginationMode string            `json:"pagination_mode"`
 	CursorPath     string            `json:"cursor_path,omitempty"`
 	OffsetParam    string            `json:"offset_param,omitempty"`
@@ -146,6 +148,9 @@ func (s *Service) SaveEndpoint(ctx context.Context, actor Actor, integrationID, 
 	if err := validateEndpoint(input); err != nil {
 		return Endpoint{}, err
 	}
+	if err := validateResponseNotes(input.ResponseNotes); err != nil {
+		return Endpoint{}, err
+	}
 	repo, ok := s.store.(EndpointRepository)
 	if !ok {
 		return Endpoint{}, unavailable()
@@ -183,6 +188,7 @@ func (s *Service) SaveEndpoint(ctx context.Context, actor Actor, integrationID, 
 	if err != nil {
 		return Endpoint{}, err
 	}
+	warnUnresolvedResponseNotes(ctx, out)
 	return out, nil
 }
 

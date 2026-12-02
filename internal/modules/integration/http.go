@@ -141,7 +141,7 @@ func handleEndpointAdmin(ctx context.Context, c *gin.Context, service *Service, 
 		respond(c, out, http.StatusOK, err)
 	case "POST /integrations/:id/endpoints":
 		var in EndpointInput
-		if !decodeBody(c, &in) {
+		if !decodeEndpointBody(c, &in) {
 			return
 		}
 		out, err := service.SaveEndpoint(ctx, actor, id, 0, in)
@@ -151,7 +151,7 @@ func handleEndpointAdmin(ctx context.Context, c *gin.Context, service *Service, 
 		respond(c, out, http.StatusOK, err)
 	case "PUT /integrations/:id/endpoints/:eid":
 		var in EndpointInput
-		if !decodeBody(c, &in) {
+		if !decodeEndpointBody(c, &in) {
 			return
 		}
 		out, err := service.SaveEndpoint(ctx, actor, id, eid, in)
@@ -240,10 +240,34 @@ func decodeBody(c *gin.Context, target any) bool {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(target) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+	err = decoder.Decode(target)
+	if decoder.Decode(&struct{}{}) != io.EOF {
 		httpx.Fail(c, invalid())
 		return false
 	}
+	if err != nil {
+		httpx.Fail(c, requestDecodeError(err))
+		return false
+	}
+	return true
+}
+
+func decodeEndpointBody(c *gin.Context, in *EndpointInput) bool {
+	// Keep the original property order and distinguish JSON null from a string.
+	var wire struct {
+		*EndpointInput
+		ResponseNotes json.RawMessage `json:"response_notes"`
+	}
+	wire.EndpointInput = in
+	if !decodeBody(c, &wire) {
+		return false
+	}
+	notes, err := decodeResponseNotes(wire.ResponseNotes)
+	if err != nil {
+		httpx.Fail(c, err)
+		return false
+	}
+	in.ResponseNotes = notes
 	return true
 }
 

@@ -136,7 +136,7 @@ func assertEndpointValidationMessages(t *testing.T, f *integrationHTTPFixture, p
 		{"invalid location", "GET", `"parameters":[{"name":"type","in":"header","type":"string"}]`, "参数 type 的位置必须是 path、query 或 body"},
 		{"invalid type", "GET", `"parameters":[{"name":"type","in":"query","type":"object"}]`, "参数 type 的类型必须是 string、number、integer 或 boolean"},
 		{"cursor path", "GET", `"pagination_mode":"cursor"`, "分页方式为 cursor 时必须填写 cursor_path"},
-		{"unknown parameter field", "GET", `"parameters":[{"name":"type","in":"query","type":"string","fixture-body-marker":"json"}]`, "请求参数无效"},
+		{"unknown parameter field", "GET", `"parameters":[{"name":"type","in":"query","type":"string","unexpected_field":"fixture-body-marker"}]`, "请求体包含未知字段：unexpected_field"},
 		{"invalid path", "GET", `"path":"/api/x.php?fixture-body-marker"`, "路径必须以 / 开头且不能包含 ? # \\"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
