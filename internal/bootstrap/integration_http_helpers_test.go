@@ -47,11 +47,16 @@ func (f *integrationHTTPFixture) request(t *testing.T, method, path string, payl
 		body, err = json.Marshal(payload)
 		require.NoError(t, err)
 	}
+	return integrationRequestRaw(t, f.router, f.bearer, method, path, body)
+}
+
+func integrationRequestRaw(t *testing.T, router http.Handler, bearer, method, path string, body []byte) (*httptest.ResponseRecorder, adminEnvelope) {
+	t.Helper()
 	request := httptest.NewRequest(method, "/api/v1/admin"+path, bytes.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Authorization", "Bearer "+f.bearer)
+	request.Header.Set("Authorization", "Bearer "+bearer)
 	response := httptest.NewRecorder()
-	f.router.ServeHTTP(response, request)
+	router.ServeHTTP(response, request)
 	var envelope adminEnvelope
 	if response.Code != http.StatusNoContent {
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))

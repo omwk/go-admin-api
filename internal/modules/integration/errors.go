@@ -1,6 +1,11 @@
 package integration
 
-import "github.com/omwk/go-admin-api/internal/kernel/errs"
+import (
+	"strconv"
+	"strings"
+
+	"github.com/omwk/go-admin-api/internal/kernel/errs"
+)
 
 func invalid() error     { return ErrInvalid() }
 func unavailable() error { return ErrUnavailable() }
@@ -10,6 +15,27 @@ func notFound() error    { return ErrNotFound() }
 func ErrInvalid() error { return invalidWithMessage("请求参数无效") }
 
 func invalidWithMessage(message string) error { return errs.New(10001, 400, message) }
+
+func requestDecodeError(err error) error {
+	// encoding/json does not expose a typed error for unknown fields.
+	quoted, ok := strings.CutPrefix(err.Error(), "json: unknown field ")
+	if !ok {
+		return invalid()
+	}
+	name, err := strconv.Unquote(quoted)
+	if err != nil {
+		return invalid()
+	}
+	remaining := 64
+	for offset := range name {
+		if remaining == 0 {
+			name = name[:offset]
+			break
+		}
+		remaining--
+	}
+	return invalidWithMessage("请求体包含未知字段：" + name)
+}
 
 // ErrUnavailable returns a sanitized integration dependency failure.
 func ErrUnavailable() error { return errs.New(10002, 503, "服务暂不可用") }

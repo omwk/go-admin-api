@@ -23,6 +23,7 @@ type endpointRow struct {
 	Parameters     []byte
 	BodyTemplate   []byte
 	ResponseSample []byte
+	ResponseNotes  []byte
 	PaginationMode string
 	CursorPath     string
 	OffsetParam    string
@@ -39,6 +40,10 @@ func endpointFromRow(r endpointRow) (integration.Endpoint, error) {
 	if len(r.Headers) > 0 && json.Unmarshal(r.Headers, &headers) != nil {
 		return integration.Endpoint{}, integration.ErrUnavailable()
 	}
+	notes := map[string]string{}
+	if len(r.ResponseNotes) > 0 && json.Unmarshal(r.ResponseNotes, &notes) != nil {
+		return integration.Endpoint{}, integration.ErrUnavailable()
+	}
 	var params []integration.Parameter
 	if err := json.Unmarshal(r.Parameters, &params); err != nil {
 		return integration.Endpoint{}, integration.ErrUnavailable()
@@ -50,12 +55,13 @@ func endpointFromRow(r endpointRow) (integration.Endpoint, error) {
 	return integration.Endpoint{
 		ID: r.ID, IntegrationID: r.IntegrationID, Code: r.Code, Name: r.Name, Method: r.Method, Path: r.Path,
 		Parameters: params, Headers: headers, BodyTemplate: r.BodyTemplate, ResponseSample: r.ResponseSample, PaginationMode: r.PaginationMode,
-		CursorPath: r.CursorPath, OffsetParam: r.OffsetParam, Resource: resource, ItemsPath: r.ItemsPath, ExternalIDPath: r.ExternalIDPath,
+		ResponseNotes: notes,
+		CursorPath:    r.CursorPath, OffsetParam: r.OffsetParam, Resource: resource, ItemsPath: r.ItemsPath, ExternalIDPath: r.ExternalIDPath,
 		Status: r.Status, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}, nil
 }
 
-const endpointColumns = "id,tenant_id,integration_id,code,name,method,path,headers,parameters,body_template,response_sample,pagination_mode,cursor_path,offset_param,resource,items_path,external_id_path,status,created_at,updated_at"
+const endpointColumns = "id,tenant_id,integration_id,code,name,method,path,headers,parameters,body_template,response_sample,response_notes,pagination_mode,cursor_path,offset_param,resource,items_path,external_id_path,status,created_at,updated_at"
 
 // SyncEndpoints loads only enabled synchronization endpoints and their executable configuration.
 func (s *integrationStore) SyncEndpoints(ctx context.Context, tenant, id int64) ([]integration.Endpoint, error) {
@@ -118,7 +124,14 @@ func (s *integrationStore) SaveEndpoint(ctx context.Context, tenant, id, eid int
 	if err != nil {
 		return integration.Endpoint{}, integration.ErrInvalid()
 	}
-	row := endpointRow{TenantID: tenant, IntegrationID: id, Code: in.Code, Name: in.Name, Method: in.Method, Path: in.Path, Headers: headers, Parameters: params, BodyTemplate: in.BodyTemplate, ResponseSample: in.ResponseSample, PaginationMode: in.PaginationMode, CursorPath: in.CursorPath, OffsetParam: in.OffsetParam, Status: in.Status}
+	if in.ResponseNotes == nil {
+		in.ResponseNotes = map[string]string{}
+	}
+	notes, err := json.Marshal(in.ResponseNotes)
+	if err != nil {
+		return integration.Endpoint{}, integration.ErrInvalid()
+	}
+	row := endpointRow{TenantID: tenant, IntegrationID: id, Code: in.Code, Name: in.Name, Method: in.Method, Path: in.Path, Headers: headers, Parameters: params, BodyTemplate: in.BodyTemplate, ResponseSample: in.ResponseSample, ResponseNotes: notes, PaginationMode: in.PaginationMode, CursorPath: in.CursorPath, OffsetParam: in.OffsetParam, Status: in.Status}
 	row.ItemsPath, row.ExternalIDPath = in.ItemsPath, in.ExternalIDPath
 	if in.Resource != "" {
 		row.Resource = &in.Resource
@@ -134,7 +147,7 @@ func (s *integrationStore) SaveEndpoint(ctx context.Context, tenant, id, eid int
 	} else {
 		result := q.Table("integration_endpoint").Where("tenant_id=? AND integration_id=? AND id=? AND status<>'deleted'", tenant, id, eid).Updates(map[string]any{
 			"code": row.Code, "name": row.Name, "method": row.Method, "path": row.Path, "headers": row.Headers, "parameters": row.Parameters,
-			"body_template": row.BodyTemplate, "response_sample": row.ResponseSample, "pagination_mode": row.PaginationMode,
+			"body_template": row.BodyTemplate, "response_sample": row.ResponseSample, "response_notes": row.ResponseNotes, "pagination_mode": row.PaginationMode,
 			"cursor_path": row.CursorPath, "offset_param": row.OffsetParam, "resource": row.Resource,
 			"items_path": row.ItemsPath, "external_id_path": row.ExternalIDPath, "status": row.Status, "updated_at": gorm.Expr("now()"),
 		})
