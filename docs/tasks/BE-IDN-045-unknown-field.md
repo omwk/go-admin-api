@@ -21,7 +21,9 @@ internal/modules/integration/http.go:235 decodeBody
   → 400 10001「请求参数无效」，不含字段名
 ```
 
-## 1. 改动
+## 1. 未知字段提示
+
+### 1.1 改动
 
 `decodeBody` 解析 `json.Decoder` 的错误文本：
 
@@ -92,7 +94,7 @@ ALTER TABLE integration_endpoint
 | 13 | 样例不匹配 | sample 非空且键解析不到 → 201，仅警告日志 |
 | 14 | 契约 | OpenAPI 双向一致 |
 
-## 3. Codex prompt
+## 4. Codex prompt
 
 ```
 实现 docs/tasks/BE-IDN-045-unknown-field.md。
