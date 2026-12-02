@@ -147,7 +147,11 @@ GET  /admin/api-routes        返回 route_type、integration_name、endpoint_co
 - WebSocket / 流式代理
 - 上游 OAuth2
 
-## 8. 待确认
+## 8. 已确认（2026-12-02）
 
-1. 响应格式：A 统一信封（推荐）还是 B 透传？
-2. 对外路径是否允许与内置 capability 相同路径（会冲突）：建议禁止，返回 409。
+1. 响应格式：**A 统一信封**
+   - 上游 2xx → `{code:0,data:<上游 JSON>}`
+   - 上游非 2xx → 502 / 80201 + `data.upstream_status`
+   - 超时/网络 → 502 / 80202；响应过大 → 502 / 80203
+2. 与内置 capability 同路径：**禁止**，保存时 409
+3. 重试：不做；缓存：不做；oauth2 上游：501
