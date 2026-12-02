@@ -26,6 +26,18 @@ type openTestStore struct {
 func (s *openTestStore) Route(context.Context, Principal, string) (Route, error) {
 	return s.route, s.err
 }
+func (s *openTestStore) MatchRoute(_ context.Context, method, path string) ([]Route, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	if s.route.Method != method || s.route.Visibility != "public" || s.route.Status != "enabled" {
+		return nil, RouteUnavailable()
+	}
+	if _, ok := routePathValues(s.route.Path, path); !ok {
+		return nil, RouteUnavailable()
+	}
+	return []Route{s.route}, nil
+}
 func (s *openTestStore) RouteGranted(context.Context, Principal, int64, time.Time) (bool, error) {
 	return s.granted, s.err
 }
@@ -42,6 +54,16 @@ func (s *openTestOrders) OrderStatus(_ context.Context, _ Principal, id string) 
 		s.after()
 	}
 	return OpenOrderStatus{ID: id, OrderNo: "display-order", Status: "completed", UpdatedAt: time.Unix(1800000000, 0).UTC()}, s.err
+}
+
+type openTestProxy struct {
+	response ProxyResponse
+	request  ProxyRequest
+}
+
+func (s *openTestProxy) ExecuteProxy(_ context.Context, request ProxyRequest) (ProxyResponse, error) {
+	s.request = request
+	return s.response, nil
 }
 
 func openTestHandler(t *testing.T) (*authFixture, *openTestStore, *openTestOrders, *OpenHandler) {
@@ -109,6 +131,67 @@ func TestOpenRouteDoubleGate(t *testing.T) {
 				require.Equal(t, "接口不可用", body["message"])
 			}
 		})
+	}
+}
+
+func TestRoutePathValuesMatchesNamedSegments(t *testing.T) {
+	values, ok := routePathValues("/open/v1/items/:item_id", "/open/v1/items/abc")
+	require.True(t, ok)
+	require.Equal(t, map[string]string{"item_id": "abc"}, values)
+	_, ok = routePathValues("/open/v1/items/:item_id", "/open/v1/items")
+	require.False(t, ok)
+}
+
+func TestOpenProxySuccessAndUpstreamErrorEnvelopes(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		response ProxyResponse
+		status   int
+		code     int
+	}{
+		{name: "success", response: ProxyResponse{StatusCode: 200, Body: []byte(`{"ok":true}`)}, status: 200, code: 0},
+		{name: "upstream error", response: ProxyResponse{StatusCode: 500, Failure: "upstream_status"}, status: 502, code: 80201},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f, store, _, handler := openTestHandler(t)
+			integrationID, endpointID := int64(32), int64(25)
+			store.route = Route{ID: 4, TenantID: 1, Code: "proxy.route", Name: "proxy", Capability: "proxy.route", RouteType: "proxy", IntegrationID: &integrationID, EndpointID: &endpointID, Method: http.MethodGet, Path: "/open/v1/proxy", Visibility: "public", Status: "enabled", BillingMode: "free", Version: 1}
+			store.granted = true
+			executor := &openTestProxy{response: test.response}
+			handler.SetProxyExecutor(executor)
+			request := openTestRequest(t, f, "/open/v1/proxy")
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, request)
+			require.Equal(t, test.status, w.Code, w.Body.String())
+			var envelope openEnvelope
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &envelope))
+			require.Equal(t, test.code, envelope.Code)
+			if test.code == 0 {
+				require.Equal(t, map[string]any{"ok": true}, envelope.Data)
+			} else {
+				data, ok := envelope.Data.(map[string]any)
+				require.True(t, ok)
+				require.Equal(t, float64(500), data["upstream_status"])
+			}
+		})
+	}
+}
+
+func TestProxyFailureErrorCodes(t *testing.T) {
+	for _, test := range []struct {
+		failure string
+		status  int
+		code    int
+	}{
+		{failure: "timeout", status: http.StatusBadGateway, code: 80202},
+		{failure: "network", status: http.StatusBadGateway, code: 80202},
+		{failure: "oversize", status: http.StatusBadGateway, code: 80203},
+		{failure: "unsupported_auth", status: http.StatusNotImplemented, code: 10002},
+	} {
+		err := PublicError(proxyFailure(ProxyResponse{Failure: test.failure}))
+		app := errs.From(err)
+		require.Equal(t, test.status, app.HTTPStatus)
+		require.Equal(t, test.code, app.Code)
 	}
 }
 

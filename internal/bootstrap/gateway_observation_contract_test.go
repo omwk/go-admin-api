@@ -59,7 +59,9 @@ func TestGatewayObservabilityContractBidirectional(t *testing.T) {
 		clientRead := route.Method == "GET" && (path == "/api/v1/admin/api-clients/{id}" || path == "/api/v1/admin/api-clients/{id}/routes")
 		clientUpdate := route.Method == "PUT" && path == "/api/v1/admin/api-clients/{id}"
 		grantRevoke := route.Method == "DELETE" && path == "/api/v1/admin/api-clients/{id}/routes/{grant_id}"
-		if !secretRead && !clientRead && !clientUpdate && !grantRevoke && path != gatewayInfoContractPath && !slices.Contains(observationRoutes, route) {
+		routeManagement := path == "/api/v1/admin/api-routes"
+		routeUpdate := route.Method == "PUT" && path == "/api/v1/admin/api-routes/{id}"
+		if !secretRead && !clientRead && !clientUpdate && !grantRevoke && !routeManagement && !routeUpdate && path != gatewayInfoContractPath && !slices.Contains(observationRoutes, route) {
 			continue
 		}
 		operation := paths[path].(contractMap)[strings.ToLower(route.Method)].(contractMap)
@@ -75,7 +77,7 @@ func TestGatewayObservabilityContractBidirectional(t *testing.T) {
 	for name, value := range map[string]any{
 		"Call": gateway.CallInfo{}, "SummaryItem": gateway.CallSummaryItem{}, "TryInput": gateway.TryInput{}, "TryResult": gateway.TryResult{},
 		"SecretInfo": gateway.SecretInfo{}, "RevealedSecret": gateway.RevealedSecret{},
-		"ClientInfo": gateway.ClientInfo{}, "RouteGrantInfo": gateway.RouteGrantInfo{},
+		"ClientInfo": gateway.ClientInfo{}, "RouteInfo": gateway.Route{}, "RouteGrantInfo": gateway.RouteGrantInfo{},
 		"GatewayInfo": gateway.Info{},
 	} {
 		schema := schemas[name].(contractMap)
@@ -84,6 +86,9 @@ func TestGatewayObservabilityContractBidirectional(t *testing.T) {
 		fields := []string{}
 		for i := 0; i < typeOf.NumField(); i++ {
 			field := strings.Split(typeOf.Field(i).Tag.Get("json"), ",")[0]
+			if field == "-" {
+				continue
+			}
 			fields = append(fields, field)
 			require.Contains(t, properties, field)
 		}

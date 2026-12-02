@@ -188,6 +188,9 @@ type adminInput struct {
 	ExpiresAt      *time.Time `json:"expires_at"`
 	Code           string     `json:"code"`
 	Capability     string     `json:"capability"`
+	RouteType      string     `json:"route_type"`
+	IntegrationID  *int64     `json:"integration_id"`
+	EndpointID     *int64     `json:"endpoint_id"`
 	Method         string     `json:"method"`
 	Path           string     `json:"path"`
 	RouteGroup     string     `json:"route_group"`
@@ -264,8 +267,8 @@ func (h *AdminHandler) write(ctx context.Context, a Actor, r AdminRoute, id int6
 		if in.Name != nil {
 			name = *in.Name
 		}
-		route := Route{ID: id, Name: name, Code: in.Code, Capability: in.Capability, Method: in.Method, Path: in.Path, RouteGroup: in.RouteGroup, Visibility: in.Visibility, Status: status, BillingMode: in.BillingMode, Version: in.Version, PriceCents: in.PriceCents, UnitsPerCall: in.UnitsPerCall, Currency: in.Currency}
-		if err := validateCapability(route); err != nil || len(strings.TrimSpace(name)) == 0 || len(name) > 200 || in.Visibility != "public" && in.Visibility != "private" || status != "enabled" && status != "disabled" || id > 0 && in.Version <= 0 {
+		route := Route{ID: id, Name: name, Code: in.Code, Capability: in.Capability, RouteType: in.RouteType, IntegrationID: in.IntegrationID, EndpointID: in.EndpointID, Method: in.Method, Path: in.Path, RouteGroup: in.RouteGroup, Visibility: in.Visibility, Status: status, BillingMode: in.BillingMode, Version: in.Version, PriceCents: in.PriceCents, UnitsPerCall: in.UnitsPerCall, Currency: in.Currency}
+		if err := validateRoute(route); err != nil || len(strings.TrimSpace(name)) == 0 || len(name) > 200 || in.Visibility != "public" && in.Visibility != "private" || status != "enabled" && status != "disabled" || id > 0 && in.Version <= 0 {
 			return nil, 0, Invalid()
 		}
 		out, err := h.management.SaveRoute(ctx, a, route)

@@ -14,6 +14,7 @@ import (
 	"github.com/omwk/go-admin-api/internal/modules/billing"
 	"github.com/omwk/go-admin-api/internal/modules/gateway"
 	"github.com/omwk/go-admin-api/internal/modules/identity"
+	"github.com/omwk/go-admin-api/internal/modules/integration"
 )
 
 func registerTradeAndGatewayRoutes(router *gin.Engine, auth *identity.AuthService, profiles *identity.ProfileService, database *db.DB, shared *cache.Cache, cfg *config.Config) error {
@@ -115,5 +116,10 @@ func NewOpenGateway(ctx context.Context, database *db.DB, cfg *config.Config) (h
 	if err != nil {
 		return nil, nil, errors.Join(err, nonces.Close())
 	}
+	integrationService, err := integration.NewService(&integrationStore{database: database}, sealer, cfg.App.Env == "dev" || cfg.App.Env == "test", time.Now)
+	if err != nil {
+		return nil, nil, errors.Join(err, nonces.Close())
+	}
+	open.SetProxyExecutor(gatewayProxyExecutor{service: integrationService})
 	return open, nonces.Close, nil
 }

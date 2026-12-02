@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/oklog/ulid/v2"
+	"github.com/omwk/go-admin-api/internal/kernel/errs"
 	"github.com/omwk/go-admin-api/internal/modules/gateway"
 	"github.com/omwk/go-admin-api/internal/modules/identity"
+	"github.com/omwk/go-admin-api/internal/modules/integration"
 	"github.com/stretchr/testify/require"
 )
 
@@ -43,6 +46,121 @@ func TestGatewayHTTPIntegrationPublicContractAndMarkers(t *testing.T) {
 	var units int64
 	require.NoError(t, q.Table("api_call_meter").Select("coalesce(sum(units),0)").Scan(&units).Error)
 	require.EqualValues(t, 1, units)
+}
+
+func TestGatewayProxyIntegrationUpstreamAndSanitizedLogs(t *testing.T) {
+	f := newGatewayHTTPFixture(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/proxy/item-17", r.URL.Path)
+		if r.URL.Query().Get("value") == "fail" {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, writeErr := w.Write([]byte(`{"error":"private-upstream-body"}`))
+			require.NoError(t, writeErr)
+			return
+		}
+		_, writeErr := w.Write([]byte(`{"value":"upstream-ok"}`))
+		require.NoError(t, writeErr)
+	}))
+	defer upstream.Close()
+	service, err := integration.NewService(&integrationStore{database: f.database}, nil, true, time.Now)
+	require.NoError(t, err)
+	actor := integration.Actor{TenantID: 1, UserID: f.gatewayActor().UserID}
+	definition, err := service.Create(f.ctx, actor, integration.Input{Name: "proxy fixture", BaseURL: upstream.URL, AuthType: "none", TimeoutMS: 5000, Status: "active"})
+	require.NoError(t, err)
+	endpoint, err := service.SaveEndpoint(f.ctx, actor, definition.ID, 0, integration.EndpointInput{
+		Code: "proxy-endpoint", Name: "Proxy endpoint", Method: http.MethodGet, Path: "/proxy/{id}", Status: "active",
+		Parameters: []integration.Parameter{{Name: "id", In: "path", Required: true, Type: "string"}, {Name: "value", In: "query", Required: true, Type: "string"}},
+	})
+	require.NoError(t, err)
+	integrationID, endpointID := definition.ID, endpoint.ID
+	created, response := f.manage(t, http.MethodPost, "/api-routes", map[string]any{
+		"name": "Proxy fixture", "code": "proxy.fixture", "capability": "proxy.fixture", "route_type": "proxy",
+		"integration_id": integrationID, "endpoint_id": endpointID, "method": http.MethodGet,
+		"path": "/open/v1/proxy/:id", "route_group": "proxy", "visibility": "public", "status": "enabled", "billing_mode": "free",
+	}, "")
+	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+	var createdRoute struct {
+		Data gateway.Route `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &createdRoute))
+	route := createdRoute.Data
+	require.NotZero(t, route.ID)
+	require.Equal(t, "proxy", route.RouteType)
+	require.JSONEq(t, "0", string(response["code"]))
+	routes, err := f.gate.ListRoutes(f.ctx, f.gatewayActor())
+	require.NoError(t, err)
+	var listed gateway.Route
+	for _, candidate := range routes {
+		if candidate.ID == route.ID {
+			listed = candidate
+			break
+		}
+	}
+	require.Equal(t, "proxy", listed.RouteType)
+	require.NotNil(t, listed.IntegrationName)
+	require.Equal(t, "proxy fixture", *listed.IntegrationName)
+	require.NotNil(t, listed.EndpointCode)
+	require.Equal(t, "proxy-endpoint", *listed.EndpointCode)
+
+	changedType := route
+	changedType.RouteType = "native"
+	_, err = f.gate.SaveRoute(f.ctx, f.gatewayActor(), changedType)
+	require.Equal(t, 400, errs.From(err).HTTPStatus)
+	mismatchedMethod := route
+	mismatchedMethod.ID, mismatchedMethod.Version = 0, 0
+	mismatchedMethod.Code, mismatchedMethod.Capability = "proxy.method-mismatch", "proxy.method-mismatch"
+	mismatchedMethod.Method, mismatchedMethod.Path = http.MethodPost, "/open/v1/proxy/method-mismatch"
+	_, err = f.gate.SaveRoute(f.ctx, f.gatewayActor(), mismatchedMethod)
+	require.Equal(t, "端点方法 GET 与路由方法 POST 不一致", err.Error())
+	conflictingPath := route
+	conflictingPath.ID, conflictingPath.Version = 0, 0
+	conflictingPath.Code, conflictingPath.Capability = "proxy.path-conflict", "proxy.path-conflict"
+	conflictingPath.Path = f.route.Path
+	_, err = f.gate.SaveRoute(f.ctx, f.gatewayActor(), conflictingPath)
+	require.Equal(t, 409, errs.From(err).HTTPStatus)
+	require.NoError(t, f.gate.GrantRoute(f.ctx, f.gatewayActor(), f.client.ID, route.ID, "active", nil, gateway.QuotaLimits{}))
+	f.trialOpen.SetProxyExecutor(gatewayProxyExecutor{service: service})
+
+	w, body := f.serve(t, f.sign(t, "/open/v1/proxy/item-17?unknown=query-marker", f.key.Secret))
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	require.JSONEq(t, `"参数 unknown 未在端点中声明"`, string(body["message"]))
+	w, body = f.serve(t, f.sign(t, "/open/v1/proxy/item-17", f.key.Secret))
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	require.JSONEq(t, `"必填参数 value 缺失"`, string(body["message"]))
+
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	w, _ = f.serve(t, f.sign(t, "/open/v1/proxy/item-17?value=ok", f.key.Secret))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var successEnvelope map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &successEnvelope))
+	require.EqualValues(t, 0, successEnvelope["code"])
+	require.Equal(t, map[string]any{"value": "upstream-ok"}, successEnvelope["data"])
+	var meteredCalls int64
+	require.NoError(t, q.Table("api_call_meter").Where("route_id=?", route.ID).Count(&meteredCalls).Error)
+	require.EqualValues(t, 1, meteredCalls)
+	w, _ = f.serve(t, f.sign(t, "/open/v1/proxy/item-17?value=fail", f.key.Secret))
+	require.Equal(t, http.StatusBadGateway, w.Code, w.Body.String())
+	var envelope map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &envelope))
+	require.EqualValues(t, 80201, envelope["code"])
+	require.Equal(t, map[string]any{"upstream_status": float64(http.StatusInternalServerError)}, envelope["data"])
+	require.NotContains(t, w.Body.String(), "private-upstream-body")
+	require.NoError(t, f.gate.GrantRoute(f.ctx, f.gatewayActor(), f.client.ID, route.ID, "suspended", nil, gateway.QuotaLimits{}))
+	w, _ = f.serve(t, f.sign(t, "/open/v1/proxy/item-17?value=ok", f.key.Secret))
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	require.NoError(t, f.gate.GrantRoute(f.ctx, f.gatewayActor(), f.client.ID, route.ID, "active", nil, gateway.QuotaLimits{}))
+
+	var gatewayPath string
+	require.NoError(t, q.Table("api_call_log").Select("path").Where("route_id=?", route.ID).Order("called_at DESC").Limit(1).Scan(&gatewayPath).Error)
+	require.Equal(t, "/open/v1/proxy/:id", gatewayPath)
+	var unsafeLogValues int64
+	require.NoError(t, q.Table("integration_call_log").Where("tenant_id=? AND (caller <> 'gateway' OR trace_id IS NULL)", 1).Count(&unsafeLogValues).Error)
+	require.Zero(t, unsafeLogValues)
+	require.NoError(t, q.Table("integration_call_log").Where("tenant_id=? AND (COALESCE(error_code,'') LIKE '%query-marker%' OR COALESCE(trace_id,'') LIKE '%query-marker%')", 1).Count(&unsafeLogValues).Error)
+	require.Zero(t, unsafeLogValues)
+	require.NotContains(t, f.logs.text(), "private-upstream-body")
+	require.NotContains(t, f.logs.text(), "query-marker")
 }
 
 func TestGatewayHTTPIntegrationDoubleGateAndAuthorization(t *testing.T) {
