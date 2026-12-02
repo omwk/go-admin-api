@@ -192,8 +192,8 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 | `BE-IDN-042-standard-sync.md` | 新增 | SYN | 已合并 #85 | 标准电商 JSON：自动建任务与映射模板 |
 | `BE-IDN-043-endpoint-example.md` | 修复 | SYN | 已合并 #86 | 端点参数示例字段与校验错误信息 |
 | `BE-IDN-044-custom-headers.md` | 新增 | SYN | 已合并 #87 | 接入与端点自定义请求头 |
-| `BE-IDN-045-unknown-field.md` | 修复 | SYN | **待实现** | 请求体未知字段的具体提示 |
-| `BE-IDN-046-response-notes.md` | 新增 | SYN | **待实现** | 端点响应字段说明 |
+| `BE-IDN-045-unknown-field.md` | 修复 | SYN | **待实现** | 接入接口契约：未知字段提示 + 响应字段说明（吸收 046） |
+| `BE-IDN-046-response-notes.md` | 已并入 BE-IDN-045 | SYN | 不单独实现 | — |
 | `FE-023.md` | 新增 | SYN | **待实现**（依赖 043） | 参数说明、路径派生与样例抓取 |
 | `FE-024.md` | 新增 | SYN | **待实现** | 端点请求头编辑 + curl 导入（吸收 FE-025） |
 | `FE-025.md` | 已并入 FE-024 | SYN | 不单独实现 | — |
