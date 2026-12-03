@@ -100,8 +100,6 @@ var menuProjectionExempt = map[string]string{
 	permission.GatewayClientGrant:       "Open application grants have no seeded button.",
 	permission.GatewayRouteCreate:       "Open capability registration has no seeded button.",
 	permission.GatewayRouteUpdate:       "Open route status changes have no seeded button.",
-	permission.BillingWalletList:        "Wallets and transactions have no page in the minimum seed.",
-	permission.BillingWalletRecharge:    "Wallet recharges have no seeded button.",
 	permission.BillingWalletAdjust:      "Wallet adjustments have no seeded button.",
 	permission.BillingPlanList:          "Plans have no page in the minimum seed.",
 	permission.BillingPlanCreate:        "Plan creation has no seeded button.",

@@ -93,6 +93,26 @@ type CodeDelivery struct {
 	Code string `json:"code"`
 }
 
+// CodeSummary is the tenant-facing projection of a recharge code's metadata.
+type CodeSummary struct {
+	ID          int64      `json:"id"`
+	AmountCents int64      `json:"amount_cents"`
+	Currency    string     `json:"currency"`
+	Status      string     `json:"status"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	UsedAt      *time.Time `json:"used_at"`
+	UsedByAppID string     `json:"used_by_app_id"`
+}
+
+// CodePage contains a page and the total number of matching codes.
+type CodePage struct {
+	List     []CodeSummary `json:"list"`
+	Total    int64         `json:"total"`
+	Page     int           `json:"page"`
+	PageSize int           `json:"page_size"`
+}
+
 // Store participates in the caller's primary-database transaction context.
 type Store interface {
 	EntitlementStore
@@ -107,6 +127,7 @@ type Store interface {
 	Charge(context.Context, int64, string) (Charge, error)
 	EndCharge(context.Context, Charge) error
 	InsertCode(context.Context, *Code) error
+	ListCodes(ctx context.Context, tenantID int64, status string, at time.Time, limit, offset int) ([]CodeSummary, int64, error)
 	UseCode(context.Context, int64, string, string, time.Time) (Code, error)
 	AuditCredit(context.Context, Actor, Wallet, Wallet, string) error
 }

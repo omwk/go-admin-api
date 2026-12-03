@@ -45,6 +45,8 @@ var declaredMenuPages = []struct {
 	{"/integration/definitions", "/integration", permission.IntegrationList, "integration/definitions/index", false},
 	{"/integration/endpoints", "/integration", permission.IntegrationList, "integration/endpoints/index", false},
 	{"/integration/calls", "/integration", permission.IntegrationCallRead, "integration/calls/index", false},
+	{"/billing/wallets", "/billing", permission.BillingWalletList, "billing/wallets/index", false},
+	{"/billing/codes", "/billing", permission.BillingWalletRecharge, "billing/codes/index", false},
 }
 
 type menuSeedRecorder struct {
@@ -137,7 +139,8 @@ func TestMenuSeedComponentGuardRejectsInvalid(t *testing.T) {
 func TestMenuSeedCoverageRejectsMissingPage(t *testing.T) {
 	for _, path := range []string{"/system/dicts", "/system/storage", "/system/files",
 		"/open-platform/clients", "/open-platform/routes", "/open-platform/calls", "/open-platform/usage",
-		"/integration/definitions", "/integration/endpoints", "/integration/calls"} {
+		"/integration/definitions", "/integration/endpoints", "/integration/calls",
+		"/billing", "/billing/wallets", "/billing/codes"} {
 		t.Run(path, func(t *testing.T) {
 			menus := seedMenus()
 			for i, menu := range menus {
@@ -146,7 +149,11 @@ func TestMenuSeedCoverageRejectsMissingPage(t *testing.T) {
 					break
 				}
 			}
-			require.ErrorContains(t, checkDeclaredMenuPages(menus), "missing declared page "+path)
+			want := "missing declared page " + path
+			if path == "/billing" {
+				want = "missing preceding parent " + path
+			}
+			require.ErrorContains(t, checkDeclaredMenuPages(menus), want)
 		})
 	}
 }

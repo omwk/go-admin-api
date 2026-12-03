@@ -1,10 +1,13 @@
 openapi: 3.0.3
 info:
-  title: Billing benefits, statements and reconciliation
+  title: Billing management
   version: 1.0.0
   description: |
     M9b/M9c. JWT and registered permissions protect every operation. Application data
-    is restricted to the current owner. All writes require Idempotency-Key.
+    for benefits and statements is restricted to the current owner. All writes require Idempotency-Key.
+    The 计费管理 directory in GET /api/v1/auth/menus contains 钱包 (/billing/wallets,
+    billing/wallets/index, billing:wallet:list) and 兑换码 (/billing/codes,
+    billing/codes/index, billing:wallet:recharge).
     Lists return at most 100 items. Monetary values are int64 CNY cents.
     One call uses one source: free entitlement, earliest-expiring paid entitlement,
     then the wallet permitted by the per_call route. No cross-source splitting.
@@ -19,6 +22,36 @@ info:
 security:
   - BearerAuth: []
 paths:
+  /api/v1/admin/recharge-codes:
+    get:
+      operationId: listRechargeCodes
+      summary: List recharge code metadata in the authenticated tenant
+      description: Sorted by created_at descending, then id descending. The response omits the credential and its digest.
+      x-permission: billing:wallet:recharge
+      parameters:
+        - in: query
+          name: status
+          description: Omit or leave empty for all codes. An unused code is expired when expires_at is at or before the request time.
+          allowEmptyValue: true
+          schema: {type: string, enum: ['', unused, used, expired]}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+      responses:
+        '200':
+          description: Tenant-scoped recharge code page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - type: object
+                    required: [data]
+                    properties:
+                      data: {$ref: '#/components/schemas/RechargeCodePage'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /api/v1/admin/pricing-plans:
     get:
       x-permission: billing:plan:list
@@ -312,6 +345,28 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Envelope'}
   schemas:
+    RechargeCodePage:
+      type: object
+      additionalProperties: false
+      required: [list, total, page, page_size]
+      properties:
+        list: {type: array, items: {$ref: '#/components/schemas/RechargeCode'}}
+        total: {type: integer, format: int64, minimum: 0}
+        page: {type: integer, minimum: 1, maximum: 1000000}
+        page_size: {type: integer, minimum: 1, maximum: 100}
+    RechargeCode:
+      type: object
+      additionalProperties: false
+      required: [id, amount_cents, currency, status, created_at, expires_at, used_at, used_by_app_id]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        amount_cents: {type: integer, format: int64, minimum: 1}
+        currency: {type: string, enum: [CNY]}
+        status: {type: string, enum: [unused, used, expired, void]}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, nullable: true}
+        used_at: {type: string, format: date-time, nullable: true}
+        used_by_app_id: {type: string, description: Empty until redeemed}
     Page:
       type: object
       required: [list, total, page, page_size]

@@ -44,6 +44,10 @@
 
 ### 1.2 兑换码列表
 
+| 方法 | 路径 | 权限 |
+|---|---|---|
+| GET | `/api/v1/admin/recharge-codes` | `billing:wallet:recharge` |
+
 ```
 GET /admin/recharge-codes?status=unused|used|expired&page=&page_size=
 → { list: [{ id, amount_cents, currency, status, created_at,
