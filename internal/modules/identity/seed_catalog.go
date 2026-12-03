@@ -51,7 +51,7 @@ func seedMenus() []repo.SeedMenu {
 		seedMenu("调用日志", "menu", "/integration/calls", "/integration", "integration/calls/index", permission.IntegrationCallRead, 3),
 		seedMenu("计费管理", "dir", "/billing", "", "", "", 7),
 		seedMenu("钱包", "menu", "/billing/wallets", "/billing", "billing/wallets/index", permission.BillingWalletList, 1),
-		seedMenu("兑换码", "menu", "/billing/codes", "/billing", "billing/codes/index", permission.BillingWalletRecharge, 2),
+		seedMenu("兑换码", "menu", "/billing/codes", "/billing", "billing/codes/index", permission.BillingWalletList, 2),
 	}
 }
 

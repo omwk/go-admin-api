@@ -153,7 +153,9 @@ func rechargeCodeListContract(t *testing.T) contractMap {
 	require.NoError(t, yaml.Unmarshal(raw, &doc))
 	path := doc["paths"].(contractMap)[rechargeCodesContractPath].(contractMap)
 	operation := path["get"].(contractMap)
-	require.Equal(t, permission.BillingWalletRecharge, operation["x-permission"])
+	require.Equal(t, permission.BillingWalletList, operation["x-permission"])
+	postOperation := path["post"].(contractMap)
+	require.Equal(t, permission.BillingWalletRecharge, postOperation["x-permission"])
 	var names []string
 	for _, param := range operation["parameters"].([]any) {
 		names = append(names, resolveContract(t, doc, param.(contractMap))["name"].(string))

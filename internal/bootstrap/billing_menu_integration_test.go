@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/omwk/go-admin-api/internal/modules/identity/model"
 	"github.com/omwk/go-admin-api/internal/modules/identity/permission"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestSeedBillingMenusIntegrationVisibilityAndPermissions(t *testing.T) {
@@ -19,7 +21,7 @@ func TestSeedBillingMenusIntegrationVisibilityAndPermissions(t *testing.T) {
 	const rootPath = "/billing"
 	pages := []struct{ path, name, component, code string }{
 		{"/billing/wallets", "钱包", "billing/wallets/index", permission.BillingWalletList},
-		{"/billing/codes", "兑换码", "billing/codes/index", permission.BillingWalletRecharge},
+		{"/billing/codes", "兑换码", "billing/codes/index", permission.BillingWalletList},
 	}
 	w, nav := profileRequest(t, f.router, menusURL, f.bearer)
 	require.Equal(t, 200, w.Code)
@@ -48,7 +50,7 @@ func TestSeedBillingMenusIntegrationVisibilityAndPermissions(t *testing.T) {
 	money, err := billing.NewService(&billingStore{database: f.database}, func() time.Time { return f.now })
 	require.NoError(t, err)
 	require.NoError(t, billing.RegisterAdminRoutes(f.router, f.identityFixture.service, profiles, money, newIdempotencyStore(f.database)))
-	doc := rechargeCodeListContract(t)
+	rechargeCodeListContract(t)
 	tenant := nav.User.TenantID
 	rows := seedMenuRows(t, f.identityFixture, tenant)
 	role := createAdminRole(t, f, "billing-menu-reader")
@@ -58,31 +60,59 @@ func TestSeedBillingMenusIntegrationVisibilityAndPermissions(t *testing.T) {
 		require.NoError(t, q.Create(&model.RoleMenu{TenantID: tenant, RoleID: role.ID, MenuID: rows[path].ID}).Error)
 	}
 	require.NoError(t, q.Create(&model.UserRole{TenantID: tenant, RoleID: role.ID, UserID: f.user.ID}).Error)
-	for i, page := range pages {
-		var p model.Permission
-		require.NoError(t, q.Where("tenant_id = ? AND code = ?", tenant, page.code).Take(&p).Error)
-		grant := model.RolePermission{TenantID: tenant, RoleID: role.ID, PermissionID: p.ID}
-		require.NoError(t, q.Create(&grant).Error)
-		bearer := f.login(t).AccessToken
-		w, nav = profileRequest(t, f.router, menusURL, bearer)
-		require.Equal(t, 200, w.Code)
-		require.Contains(t, nav.Permissions, page.code)
-		require.NotContains(t, nav.Permissions, pages[1-i].code)
-		root, found = s1bNavigationNode(nav.Menus, rootPath)
-		require.True(t, found)
-		require.Len(t, root.Children, 1)
-		require.Equal(t, page.path, *root.Children[0].Path)
-		request := httptest.NewRequest(http.MethodGet, rechargeCodesContractPath, nil)
-		request.Header.Set("Authorization", "Bearer "+bearer)
-		w = httptest.NewRecorder()
-		f.router.ServeHTTP(w, request)
-		want := http.StatusForbidden
-		if page.code == permission.BillingWalletRecharge {
-			want = http.StatusOK
+	listGrant := grantBillingPermission(t, q, tenant, role.ID, permission.BillingWalletList)
+	assertRechargeCodeRole(t, f, menusURL, []string{permission.BillingWalletList}, true, http.StatusOK, http.StatusForbidden, "list-only")
+
+	grantBillingPermission(t, q, tenant, role.ID, permission.BillingWalletRecharge)
+	assertRechargeCodeRole(t, f, menusURL, []string{permission.BillingWalletList, permission.BillingWalletRecharge}, true, http.StatusOK, http.StatusCreated, "list-and-recharge")
+
+	require.NoError(t, q.Delete(&listGrant).Error)
+	assertRechargeCodeRole(t, f, menusURL, []string{permission.BillingWalletRecharge}, false, http.StatusForbidden, http.StatusCreated, "recharge-only")
+}
+
+func grantBillingPermission(t *testing.T, q *gorm.DB, tenant, roleID int64, code string) model.RolePermission {
+	t.Helper()
+	var permissionRow model.Permission
+	require.NoError(t, q.Where("tenant_id = ? AND code = ?", tenant, code).Take(&permissionRow).Error)
+	grant := model.RolePermission{TenantID: tenant, RoleID: roleID, PermissionID: permissionRow.ID}
+	require.NoError(t, q.Create(&grant).Error)
+	return grant
+}
+
+func assertRechargeCodeRole(t *testing.T, f *adminFixture, menusURL string, permissionCodes []string, menuVisible bool, getStatus, postStatus int, key string) {
+	t.Helper()
+	bearer := f.login(t).AccessToken
+	w, nav := profileRequest(t, f.router, menusURL, bearer)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.ElementsMatch(t, permissionCodes, nav.Permissions, key)
+	require.Equal(t, menuVisible, menuTreeHasPath(nav.Menus, "/billing/codes"), key)
+
+	request := httptest.NewRequest(http.MethodGet, rechargeCodesContractPath, nil)
+	request.Header.Set("Authorization", "Bearer "+bearer)
+	w = httptest.NewRecorder()
+	f.router.ServeHTTP(w, request)
+	require.Equal(t, getStatus, w.Code, w.Body.String())
+	validateOpenAPIResponse(t, rechargeCodeListContract(t), rechargeCodesContractPath, "get", getStatus, w.Body.Bytes())
+
+	request = httptest.NewRequest(http.MethodPost, rechargeCodesContractPath, strings.NewReader(`{"amount_cents":25,"count":1}`))
+	request.Header.Set("Authorization", "Bearer "+bearer)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", key)
+	w = httptest.NewRecorder()
+	f.router.ServeHTTP(w, request)
+	require.Equal(t, postStatus, w.Code, w.Body.String())
+	validateOpenAPIResponse(t, rechargeCodeListContract(t), rechargeCodesContractPath, "post", postStatus, w.Body.Bytes())
+	t.Logf("#1-4 %s: menu=%t GET=%d POST=%d", key, menuVisible, getStatus, postStatus)
+}
+
+func menuTreeHasPath(nodes []identity.MenuNode, path string) bool {
+	for _, node := range nodes {
+		if node.Path != nil && *node.Path == path {
+			return true
 		}
-		require.Equal(t, want, w.Code)
-		validateOpenAPIResponse(t, doc, rechargeCodesContractPath, "get", want, w.Body.Bytes())
-		require.NoError(t, q.Delete(&grant).Error)
-		t.Logf("#2 without %s: only %s; GET recharge codes=%d", pages[1-i].code, page.path, w.Code)
+		if menuTreeHasPath(node.Children, path) {
+			return true
+		}
 	}
+	return false
 }

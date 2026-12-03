@@ -46,7 +46,7 @@ var declaredMenuPages = []struct {
 	{"/integration/endpoints", "/integration", permission.IntegrationList, "integration/endpoints/index", false},
 	{"/integration/calls", "/integration", permission.IntegrationCallRead, "integration/calls/index", false},
 	{"/billing/wallets", "/billing", permission.BillingWalletList, "billing/wallets/index", false},
-	{"/billing/codes", "/billing", permission.BillingWalletRecharge, "billing/codes/index", false},
+	{"/billing/codes", "/billing", permission.BillingWalletList, "billing/codes/index", false},
 }
 
 type menuSeedRecorder struct {
