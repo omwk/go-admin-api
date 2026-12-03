@@ -204,7 +204,7 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 | `BE-IDN-049-billing-menus.md` | 新增 | BIL | 已合并 #91 | 计费菜单与兑换码列表 |
 | `FE-029.md` | 修复 | GWY | **待实现** | 路由表单布局与分组 |
 | `FE-030.md` | 新增 | BIL | **待实现**（依赖 049） | 计费控制台：钱包与兑换码 |
-| `BE-IDN-050-code-permission.md` | 修复 | BIL | **待实现** | 兑换码查看权限拆分 |
+| `BE-IDN-050-code-permission.md` | 修复 | BIL | 已合并 #92 | 兑换码查看权限拆分 |
 | `FE-025.md` | 已并入 FE-024 | SYN | 不单独实现 | — |
 | `FE-IDN-020.md` | 新增 | GWY | 已合并 #30 | API 网关控制台 |
 | `BE-IDN-020-email-change.md` | 修复 | IDN | 已合并 #63 | 邮箱变更验证 |
