@@ -41,7 +41,7 @@ GET /recharge-codes  billing:wallet:recharge
 |---|---|---|
 | 1 | 仅 list 权限 | 菜单出现「兑换码」；GET 列表 200 |
 | 2 | 仅 list 权限 | 生成兑换码 → 403 |
-| 3 | 仅 recharge 权限 | 生成 200；列表 403（未给 list） |
+| 3 | 仅 recharge 权限 | 生成 **201**（现有契约，创建语义）；列表 403（未给 list） |
 | 4 | 两者都有 | 全部可用 |
 | 5 | 菜单投影 | 权限变化后 seed 更新菜单权限码 |
 | 6 | 契约 | OpenAPI 与路由一致 |
@@ -70,6 +70,6 @@ seed_expectations / seed_projection_test、api/openapi/billing.yaml
 
 验收按卡片 §2 七条逐条贴证据：
 - 第 1、2 条用「仅 list 权限」账号验证
-- 第 3 条用「仅 recharge 权限」账号验证
+- 第 3 条用「仅 recharge 权限」账号验证，生成状态码按 201 断言
 完成后停下报告，不要做前端。
 ```
