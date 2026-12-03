@@ -7,7 +7,7 @@ info:
     for benefits and statements is restricted to the current owner. All writes require Idempotency-Key.
     The 计费管理 directory in GET /api/v1/auth/menus contains 钱包 (/billing/wallets,
     billing/wallets/index, billing:wallet:list) and 兑换码 (/billing/codes,
-    billing/codes/index, billing:wallet:recharge).
+    billing/codes/index, billing:wallet:list).
     Lists return at most 100 items. Monetary values are int64 CNY cents.
     One call uses one source: free entitlement, earliest-expiring paid entitlement,
     then the wallet permitted by the per_call route. No cross-source splitting.
@@ -27,7 +27,7 @@ paths:
       operationId: listRechargeCodes
       summary: List recharge code metadata in the authenticated tenant
       description: Sorted by created_at descending, then id descending. The response omits the credential and its digest.
-      x-permission: billing:wallet:recharge
+      x-permission: billing:wallet:list
       parameters:
         - in: query
           name: status
@@ -52,6 +52,28 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: generateRechargeCodes
+      summary: Generate recharge codes
+      x-permission: billing:wallet:recharge
+      parameters: [{$ref: '#/components/parameters/Command'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount_cents, count]
+              properties:
+                amount_cents: {type: integer, format: int64, minimum: 1}
+                count: {type: integer, minimum: 1}
+                expires_at: {type: string, format: date-time, nullable: true}
+      responses:
+        '201': {$ref: '#/components/responses/Created'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
   /api/v1/admin/pricing-plans:
     get:
       x-permission: billing:plan:list

@@ -32,7 +32,7 @@ func RegisterAdminRoutes(router *gin.Engine, auth *identity.AuthService, profile
 		{"GET", "/wallets", permission.BillingWalletList}, {"GET", "/wallets/:id", permission.BillingWalletList},
 		{"GET", "/wallets/:id/txns", permission.BillingWalletList}, {"POST", "/wallets", permission.BillingWalletRecharge},
 		{"POST", "/wallets/:id/recharge", permission.BillingWalletRecharge}, {"POST", "/recharge-codes", permission.BillingWalletRecharge},
-		{"GET", "/recharge-codes", permission.BillingWalletRecharge},
+		{"GET", "/recharge-codes", permission.BillingWalletList},
 	} {
 		guard, err := identity.RequirePerm(profiles, route.perm)
 		if err != nil {
