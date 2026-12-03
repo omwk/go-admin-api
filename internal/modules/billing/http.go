@@ -21,7 +21,7 @@ type AdminHandler struct {
 	requests idem.Store
 }
 
-// RegisterAdminRoutes publishes only M9a wallet and recharge operations.
+// RegisterAdminRoutes publishes wallet, recharge and benefit operations.
 func RegisterAdminRoutes(router *gin.Engine, auth *identity.AuthService, profiles *identity.ProfileService, money *Service, requests idem.Store, reports ...*Reconciler) error {
 	if router == nil || auth == nil || profiles == nil || money == nil || requests == nil {
 		return errors.New("billing management dependencies required")
@@ -32,6 +32,7 @@ func RegisterAdminRoutes(router *gin.Engine, auth *identity.AuthService, profile
 		{"GET", "/wallets", permission.BillingWalletList}, {"GET", "/wallets/:id", permission.BillingWalletList},
 		{"GET", "/wallets/:id/txns", permission.BillingWalletList}, {"POST", "/wallets", permission.BillingWalletRecharge},
 		{"POST", "/wallets/:id/recharge", permission.BillingWalletRecharge}, {"POST", "/recharge-codes", permission.BillingWalletRecharge},
+		{"GET", "/recharge-codes", permission.BillingWalletRecharge},
 	} {
 		guard, err := identity.RequirePerm(profiles, route.perm)
 		if err != nil {
@@ -108,6 +109,8 @@ func (h *AdminHandler) read(c *gin.Context, a Actor, id int64) {
 		var w Wallet
 		w, err = h.money.store.OwnedWallet(ctx, a, id)
 		out = viewWallet(w)
+	case "/api/v1/admin/recharge-codes":
+		out, err = h.codePage(c, a)
 	default:
 		var txns []Txn
 		txns, err = h.money.Txns(ctx, a, id)
@@ -123,6 +126,15 @@ func (h *AdminHandler) read(c *gin.Context, a Actor, id int64) {
 	}
 	c.Header("Cache-Control", "private, no-store")
 	httpx.OK(c, out)
+}
+
+func (h *AdminHandler) codePage(c *gin.Context, a Actor) (CodePage, error) {
+	page, pageErr := strconv.Atoi(c.DefaultQuery("page", "1"))
+	size, sizeErr := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if pageErr != nil || sizeErr != nil {
+		return CodePage{}, Invalid()
+	}
+	return h.money.ListCodes(c.Request.Context(), a, c.Query("status"), page, size)
 }
 
 type walletView struct {

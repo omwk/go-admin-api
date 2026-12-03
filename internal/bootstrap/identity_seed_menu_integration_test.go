@@ -21,7 +21,7 @@ func TestSeedMenuIntegrationUpgradeAndIdempotency(t *testing.T) {
 		permission_code=?, parent_id=? WHERE tenant_id=1 AND id=?`, permission.SystemUserList, before["/system"].ID, crm.ID))
 	require.NoError(t, SeedIdentity(f.ctx, f.database, f.password))
 	after := seedMenuRows(t, f.identityFixture, 1)
-	require.Len(t, after, 39)
+	require.Len(t, after, 42)
 	require.Equal(t, crm.ID, after["/crm"].ID)
 	crm.Sort = 4
 	require.Equal(t, crm, after["/crm"], "all code-owned fields, including nil/false, must be restored")
@@ -31,7 +31,7 @@ func TestSeedMenuIntegrationUpgradeAndIdempotency(t *testing.T) {
 	assertSeedMenuGraph(t, after)
 	require.NoError(t, SeedIdentity(f.ctx, f.database, f.password))
 	require.Equal(t, after, seedMenuRows(t, f.identityFixture, 1))
-	t.Log("menus 21 -> 39 -> 39; stable IDs, updated type/parent/fields, identical second seed")
+	t.Log("menus 21 -> 42 -> 42; stable IDs, updated type/parent/fields, identical second seed")
 }
 
 func TestSeedMenuIntegrationPreservesCustomAndForeignMenus(t *testing.T) {
@@ -64,7 +64,7 @@ func TestSeedMenuIntegrationNewTenantNavigationAndPermissions(t *testing.T) {
 	for _, root := range navigation.Menus {
 		paths = append(paths, *root.Path)
 	}
-	require.Equal(t, []string{"/system", "/trade", "/catalog", "/crm", "/open-platform", "/integration"}, paths)
+	require.Equal(t, []string{"/system", "/trade", "/catalog", "/crm", "/open-platform", "/integration", "/billing"}, paths)
 	system, found := s1bNavigationNode(navigation.Menus, "/system")
 	require.True(t, found)
 	for _, path := range []string{"/system/dicts", "/system/settings", "/system/tenants"} {
@@ -169,7 +169,8 @@ func removeNewSeedMenus(t *testing.T, f *adminFixture) {
 	paths := []string{"/catalog", "/catalog/products", "/catalog/products/:id", "/system/dicts", "/system/settings",
 		"/system/tenants/templates", "/system/tenants/templates/:id", "/system/storage", "/system/files",
 		"/open-platform", "/open-platform/clients", "/open-platform/routes", "/open-platform/calls", "/open-platform/usage",
-		"/integration", "/integration/definitions", "/integration/endpoints", "/integration/calls"}
+		"/integration", "/integration/definitions", "/integration/endpoints", "/integration/calls",
+		"/billing", "/billing/wallets", "/billing/codes"}
 	var ids []int64
 	require.NoError(t, q.Model(&model.Menu{}).Where("tenant_id=1 AND path IN ?", paths).Pluck("id", &ids).Error)
 	if len(ids) > 0 {
@@ -195,13 +196,14 @@ func seedMenuRows(t *testing.T, f *identityFixture, tenant int64) map[string]mod
 
 func assertSeedMenuGraph(t *testing.T, rows map[string]model.Menu) {
 	t.Helper()
-	for i, path := range []string{"/system", "/trade", "/catalog", "/crm", "/open-platform", "/integration"} {
+	for i, path := range []string{"/system", "/trade", "/catalog", "/crm", "/open-platform", "/integration", "/billing"} {
 		require.Equal(t, "dir", rows[path].Type)
 		require.Equal(t, i+1, rows[path].Sort)
 	}
 	for _, pair := range [][2]string{{"/system/dicts", "/system"}, {"/system/settings", "/system"},
 		{"/catalog/products", "/catalog"}, {"/catalog/products/:id", "/catalog/products"},
-		{"/system/tenants/templates", "/system/tenants"}, {"/system/tenants/templates/:id", "/system/tenants"}} {
+		{"/system/tenants/templates", "/system/tenants"}, {"/system/tenants/templates/:id", "/system/tenants"},
+		{"/billing/wallets", "/billing"}, {"/billing/codes", "/billing"}} {
 		require.Contains(t, rows, pair[0])
 		require.Equal(t, rows[pair[1]].ID, rows[pair[0]].ParentID)
 	}

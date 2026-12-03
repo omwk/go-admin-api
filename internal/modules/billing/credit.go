@@ -91,6 +91,20 @@ func (s *Service) Mint(ctx context.Context, a Actor, amount int64, count int, ex
 	return out, err
 }
 
+// ListCodes reads a page of recharge code metadata for the actor's tenant.
+func (s *Service) ListCodes(ctx context.Context, a Actor, status string, page, size int) (CodePage, error) {
+	switch status {
+	case "", "unused", "used", "expired":
+	default:
+		return CodePage{}, Invalid()
+	}
+	if page < 1 || page > 1000000 || size < 1 || size > 100 {
+		return CodePage{}, Invalid()
+	}
+	list, total, err := s.store.ListCodes(ctx, a.TenantID, status, s.now().UTC(), size, (page-1)*size)
+	return CodePage{List: list, Total: total, Page: page, PageSize: size}, err
+}
+
 // Redeem atomically consumes a valid credential, adds funds, and appends its ledger entry.
 func (s *Service) Redeem(ctx context.Context, tenant int64, app, text string) (Balance, error) {
 	if len(text) != 43 {
