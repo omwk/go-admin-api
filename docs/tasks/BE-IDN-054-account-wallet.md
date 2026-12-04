@@ -17,7 +17,7 @@
 1) wallet 当前按 app 建（migrations/000019_billing_wallet.up.sql）
    wallet(id, tenant_id, app_id, currency, balance_cents, frozen_cents, status)
    call_charge 记录 wallet_id + app_id
-2) 计费查询按 wallet.id 操作（billing_ledger.go:63/84）
+2) 计费查询按 wallet.id 操作（internal/bootstrap/billing_ledger.go:63/84）
 3) api_client 无 account、无金额限额字段
 4) 无「按 Key 的消费金额」统计表（现有 api_quota 是调用次数）
 ```
@@ -154,7 +154,8 @@ PUT /admin/api-clients/{id}
 
 必读：本卡 §0、docs/design/refactor-account-billing-portal.md §2、
 migrations/000019_billing_wallet.up.sql、
-internal/modules/billing/（charge.go / credit.go / ledger.go / http.go）、
+internal/modules/billing/（charge.go / credit.go / http.go）、
+internal/bootstrap/billing_ledger.go（实际账本实现）、
 internal/bootstrap/（billing_*.go、gateway_* 中 wallet 查询）、
 api/openapi/billing.yaml
 
