@@ -202,10 +202,6 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 | `FE-027.md` | 新增 | GWY | 已合并 #36 | 路由支持代理上游 |
 | `FE-028.md` | 新增 | GWY | PR #37（待合并） | 对外 API 试调台 |
 | `BE-IDN-049-billing-menus.md` | 新增 | BIL | 已合并 #91 | 计费菜单与兑换码列表 |
-| `FE-029.md` | 修复 | GWY | **待实现** | 路由表单布局与分组 |
-| `FE-030.md` | 新增 | BIL | **待实现**（依赖 049） | 计费控制台：钱包与兑换码 |
-| `BE-IDN-051-menu-sync.md` | 修复 | SYS | **待实现** | 菜单目录同步到所有租户 |
-| `BE-IDN-052-observation-scope.md` | 修复 | GWY | **待实现** | 调用日志与用量按客户端归属隔离 |
 | `BE-IDN-050-code-permission.md` | 修复 | BIL | 已合并 #92 | 兑换码查看权限拆分 |
 | `FE-025.md` | 已并入 FE-024 | SYN | 不单独实现 | — |
 | `FE-IDN-020.md` | 新增 | GWY | 已合并 #30 | API 网关控制台 |
@@ -230,3 +226,5 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 
 > 旧卡片不改名：它们已被 PR、提交信息与 `docs/progress.md` 引用，改名会制造断链。
 > 新编号从下一张卡开始使用。
+
+> 2026-12-04：FE-029、FE-030、BE-IDN-051、BE-IDN-052 已按决策删除，问题转入 docs/proposals/refactor-2026-12.md（R1–R7）。
