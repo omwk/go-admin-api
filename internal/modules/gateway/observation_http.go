@@ -28,7 +28,7 @@ func (h *AdminHandler) observe(c *gin.Context, route AdminRoute, id int64) {
 	}
 	s := h.observation
 	user := identity.AdminActor(c).User
-	scope := ObservationScope{Actor: Actor{TenantID: user.TenantID, UserID: user.ID}, CrossTenant: user.IsSuper && user.TenantID == s.platformID}
+	scope := ObservationScope{Actor: Actor{TenantID: user.TenantID, UserID: user.ID}, CrossTenant: user.IsSuper && user.TenantID == s.platformID, AllClients: user.IsSuper}
 	c.Header("Cache-Control", "private, no-store")
 	if route.Method == "GET" {
 		out, err := s.read(c.Request.Context(), scope, c.Request.URL.Query(), route.Path == "/api-calls/summary")
