@@ -229,5 +229,5 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 
 > 2026-12-04：FE-029、FE-030、BE-IDN-051、BE-IDN-052 已按决策删除，问题转入 docs/proposals/refactor-2026-12.md（R1–R7）。
 
-| `BE-IDN-053-observation-scope.md` | 修复 | GWY | **待实现** | 调用日志与用量按客户端归属隔离 |
+| `BE-IDN-053-observation-scope.md` | 修复 | GWY | 已合并 #93 | 调用日志与用量按客户端归属隔离 |
 | `BE-IDN-054-account-wallet.md` | 重构 | BIL | **待实现** | 账户钱包与 Key 消费限额 |
