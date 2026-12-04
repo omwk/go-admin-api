@@ -240,12 +240,15 @@ components:
     ClientInfo:
       type: object
       additionalProperties: false
-      required: [id, app_id, name, owner_user_id, status, version, ip_whitelist]
+      required: [id, app_id, name, owner_user_id, account_id, spend_limit_daily_cents, spend_limit_monthly_cents, status, version, ip_whitelist]
       properties:
         id: {type: integer, format: int64}
         app_id: {type: string}
         name: {type: string}
         owner_user_id: {type: integer, format: int64}
+        account_id: {type: integer, format: int64, minimum: 1}
+        spend_limit_daily_cents: {type: integer, format: int64, minimum: 0, description: Zero means unlimited}
+        spend_limit_monthly_cents: {type: integer, format: int64, minimum: 0, description: Zero means unlimited}
         status: {type: string, enum: [active, suspended]}
         version: {type: integer}
         ip_whitelist: {type: array, description: Canonical IP addresses or CIDR prefixes. An empty array disables the whitelist., items: {type: string}}
@@ -253,7 +256,7 @@ components:
       type: object
       additionalProperties: false
       required: [version]
-      description: Omit name, ip_whitelist, or status to leave that field unchanged. Supply an empty ip_whitelist array to clear it. At least one mutable field is required.
+      description: Omit a field to leave it unchanged. Supply an empty ip_whitelist array to clear it. A zero spend limit means unlimited. At least one mutable field is required.
       properties:
         name: {type: string, minLength: 1, maxLength: 200}
         ip_whitelist:
@@ -262,6 +265,8 @@ components:
           description: IP addresses or CIDR prefixes. 0.0.0.0/0 and ::/0 are rejected.
           items: {type: string}
         status: {type: string, enum: [active, suspended]}
+        spend_limit_daily_cents: {type: integer, format: int64, minimum: 0}
+        spend_limit_monthly_cents: {type: integer, format: int64, minimum: 0}
         version: {type: integer, minimum: 1}
     RouteGrantListEnvelope:
       type: object

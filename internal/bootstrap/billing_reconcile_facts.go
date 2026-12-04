@@ -50,7 +50,7 @@ LEFT JOIN LATERAL (
  SELECT min(v.app_id) app_id,count(*) FILTER (WHERE t.type='settle') n,coalesce(sum(t.amount_cents) FILTER (WHERE t.type='settle'),0) cents,
  count(*) FILTER (WHERE t.type='freeze') fn,coalesce(sum(t.amount_cents) FILTER (WHERE t.type='freeze'),0) frozen,
  count(*) FILTER (WHERE t.type='release') rn,coalesce(-sum(t.frozen_delta_cents) FILTER (WHERE t.type IN ('settle','release')),0) unfrozen,
- count(*) FILTER (WHERE t.biz_type<>'api_call' OR (h.call_id IS NOT NULL AND (t.wallet_id<>h.wallet_id OR v.app_id<>h.app_id OR v.currency<>h.currency)) OR (c.call_id IS NOT NULL AND (v.app_id<>c.app_id OR v.currency<>c.currency OR coalesce(t.service_date,(c.called_at AT TIME ZONE 'UTC')::date)<>(c.called_at AT TIME ZONE 'UTC')::date))) invalid
+ count(*) FILTER (WHERE t.biz_type<>'api_call' OR (h.call_id IS NOT NULL AND (t.wallet_id<>h.wallet_id OR (v.account_id IS NULL AND v.app_id IS DISTINCT FROM h.app_id) OR (v.account_id IS NOT NULL AND v.account_id IS DISTINCT FROM (SELECT account_id FROM api_client WHERE tenant_id=h.tenant_id AND app_id=h.app_id)) OR v.currency<>h.currency)) OR (c.call_id IS NOT NULL AND ((v.account_id IS NULL AND v.app_id IS DISTINCT FROM c.app_id) OR (v.account_id IS NOT NULL AND v.account_id IS DISTINCT FROM (SELECT account_id FROM api_client WHERE tenant_id=c.tenant_id AND app_id=c.app_id)) OR v.currency<>c.currency OR coalesce(t.service_date,(c.called_at AT TIME ZONE 'UTC')::date)<>(c.called_at AT TIME ZONE 'UTC')::date))) invalid
  FROM wallet_txn t LEFT JOIN wallet v ON v.id=t.wallet_id AND v.tenant_id=t.tenant_id
  WHERE t.tenant_id=@tenant AND t.call_id=p.call_id AND t.occurred_at<=@cutoff
 ) w ON true

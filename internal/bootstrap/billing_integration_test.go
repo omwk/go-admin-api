@@ -59,6 +59,52 @@ func (f *billingFixture) assertFunds(t *testing.T, balance, frozen int64) {
 	require.Zero(t, inconsistent)
 }
 
+func TestBillingAccountWalletIntegrationSharedKeys(t *testing.T) {
+	// BE-IDN-054 §3 #2-3: two keys share one account wallet after a single top-up.
+	f := newBillingFixture(t, 1000)
+	second, _, err := f.service.Create(f.ctx, f.actor(), "second wallet key", f.user.ID, nil)
+	require.NoError(t, err)
+	secondApp := second.AppID
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	readKeys := func() []struct {
+		AppID        string
+		AccountID    int64
+		WalletID     int64
+		BalanceCents int64
+		FrozenCents  int64
+	} {
+		rows := []struct {
+			AppID        string
+			AccountID    int64
+			WalletID     int64
+			BalanceCents int64
+			FrozenCents  int64
+		}{}
+		err := q.Raw(`SELECT c.app_id,c.account_id,w.id wallet_id,w.balance_cents,w.frozen_cents
+			FROM api_client c JOIN wallet w ON w.account_id=c.account_id
+			WHERE c.app_id IN (?,?) ORDER BY c.app_id`, f.client.AppID, secondApp).Scan(&rows).Error
+		require.NoError(t, err)
+		return rows
+	}
+	before := readKeys()
+	require.Len(t, before, 2)
+	require.Equal(t, before[0].WalletID, before[1].WalletID)
+	require.EqualValues(t, 1000, before[0].BalanceCents)
+	t.Logf("BEFORE SQL: SELECT c.app_id,c.account_id,w.id wallet_id,w.balance_cents,w.frozen_cents FROM api_client c JOIN wallet w ON w.account_id=c.account_id WHERE c.app_id IN ('%s','%s') ORDER BY c.app_id; rows=%+v", f.client.AppID, secondApp, before)
+
+	charge := f.charge()
+	charge.PriceCents = 200
+	require.NoError(t, f.money.Freeze(f.ctx, charge))
+	require.NoError(t, f.money.Settle(f.ctx, 1, charge.CallID, 200))
+	after := readKeys()
+	require.Len(t, after, 2)
+	require.Equal(t, after[0].WalletID, after[1].WalletID)
+	require.EqualValues(t, 800, after[0].BalanceCents)
+	require.EqualValues(t, 0, after[0].FrozenCents)
+	t.Logf("AFTER SQL: SELECT c.app_id,c.account_id,w.id wallet_id,w.balance_cents,w.frozen_cents FROM api_client c JOIN wallet w ON w.account_id=c.account_id WHERE c.app_id IN ('%s','%s') ORDER BY c.app_id; rows=%+v", f.client.AppID, secondApp, after)
+}
+
 func TestBillingIntegrationDifferenceAndIdempotentTerminal(t *testing.T) {
 	// REQ-BILL-001/002/003: H=5/C=3 releases the difference, never another call's reserve.
 	f := newBillingFixture(t, 100)

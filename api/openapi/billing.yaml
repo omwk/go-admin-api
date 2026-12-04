@@ -22,6 +22,68 @@ info:
 security:
   - BearerAuth: []
 paths:
+  /api/v1/admin/wallets:
+    get:
+      operationId: listAccountWallets
+      summary: List account wallets with their owner names
+      x-permission: billing:wallet:list
+      responses:
+        '200':
+          description: Account wallets owned in the authenticated tenant
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Envelope'}
+                  - type: object
+                    properties:
+                      data: {type: array, items: {$ref: '#/components/schemas/AccountWallet'}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: openAccountWallet
+      summary: Create or return a user's account wallet
+      x-permission: billing:wallet:recharge
+      parameters: [{$ref: '#/components/parameters/Command'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [owner_user_id]
+              properties:
+                owner_user_id: {type: integer, format: int64, minimum: 1}
+      responses:
+        '201': {$ref: '#/components/responses/Created'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/v1/admin/wallets/{id}/recharge:
+    post:
+      operationId: rechargeAccountWallet
+      summary: Recharge an account wallet
+      x-permission: billing:wallet:recharge
+      parameters:
+        - {$ref: '#/components/parameters/ID'}
+        - {$ref: '#/components/parameters/Command'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount_cents, note]
+              properties:
+                amount_cents: {type: integer, format: int64, minimum: 1}
+                note: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {$ref: '#/components/responses/Created'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
   /api/v1/admin/recharge-codes:
     get:
       operationId: listRechargeCodes
@@ -200,7 +262,7 @@ paths:
   /api/v1/admin/billing-statements:
     get:
       x-permission: billing:statement:list
-      parameters: [{$ref: '#/components/parameters/App'}, {$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/PageSize'}]
+      parameters: [{$ref: '#/components/parameters/Account'}, {$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/PageSize'}]
       responses:
         '200': {$ref: '#/components/responses/StatementList'}
         '400': {$ref: '#/components/responses/Error'}
@@ -227,9 +289,9 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [app_id, month]
+              required: [account_id, month]
               properties:
-                app_id: {type: string}
+                account_id: {type: integer, format: int64, minimum: 1}
                 month: {type: string, pattern: '^\d{4}-\d{2}$', example: '2026-11'}
       responses:
         '201': {$ref: '#/components/responses/Statement'}
@@ -261,7 +323,7 @@ paths:
   /api/v1/admin/billing-adjustments:
     get:
       x-permission: billing:statement:list
-      parameters: [{$ref: '#/components/parameters/App'}, {$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/PageSize'}]
+      parameters: [{$ref: '#/components/parameters/Account'}, {$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/PageSize'}]
       responses:
         '200': {$ref: '#/components/responses/AdjustmentList'}
         '400': {$ref: '#/components/responses/Error'}
@@ -303,6 +365,7 @@ components:
     ID: {in: path, name: id, required: true, schema: {type: integer, format: int64, minimum: 1}}
     Day: {in: query, name: service_date, schema: {type: string, format: date}}
     App: {in: query, name: app_id, schema: {type: string}}
+    Account: {in: query, name: account_id, schema: {type: integer, format: int64, minimum: 1}}
     Page: {in: query, name: page, schema: {type: integer, minimum: 1, maximum: 1000000, default: 1}}
     PageSize: {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
   responses:
@@ -367,6 +430,21 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Envelope'}
   schemas:
+    AccountWallet:
+      type: object
+      additionalProperties: false
+      required: [id, account_id, owner_user_id, owner_name, app_id, currency, balance_cents, frozen_cents, status, updated_at]
+      properties:
+        id: {type: integer, format: int64}
+        account_id: {type: integer, format: int64, minimum: 1}
+        owner_user_id: {type: integer, format: int64, minimum: 1}
+        owner_name: {type: string}
+        app_id: {type: string, nullable: true}
+        currency: {type: string, enum: [CNY]}
+        balance_cents: {type: integer, format: int64, minimum: 0}
+        frozen_cents: {type: integer, format: int64, minimum: 0}
+        status: {type: string, enum: [active, frozen, closed]}
+        updated_at: {type: string, format: date-time}
     RechargeCodePage:
       type: object
       additionalProperties: false
@@ -402,10 +480,10 @@ components:
         - {type: object, properties: {list: {type: array, items: {$ref: '#/components/schemas/Statement'}}}}
     Statement:
       type: object
-      required: [id, app_id, currency, period_start, period_end, status, total_cents, total_units, cutoff_at, source_hash, version, created_at, updated_at]
+      required: [id, account_id, currency, period_start, period_end, status, total_cents, total_units, cutoff_at, source_hash, version, created_at, updated_at]
       properties:
         id: {type: integer, format: int64}
-        app_id: {type: string}
+        account_id: {type: integer, format: int64, minimum: 1}
         currency: {type: string, enum: [CNY]}
         period_start: {type: string, format: date-time, description: Inclusive UTC month start}
         period_end: {type: string, format: date-time, description: Exclusive UTC next month start}
@@ -432,6 +510,7 @@ components:
       properties:
         id: {type: integer, format: int64}
         source_key: {type: string}
+        app_id: {type: string, description: Application attribution within the account bill}
         kind: {type: string, enum: [call_cash, call_units, late_call_cash, late_call_units, subscription, late_subscription, refund, supplement]}
         amount_cents: {type: integer, format: int64}
         units: {type: integer, format: int64}

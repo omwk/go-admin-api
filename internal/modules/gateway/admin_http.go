@@ -178,30 +178,32 @@ func (h *AdminHandler) revealSecret(c *gin.Context, actor Actor, clientID int64)
 }
 
 type adminInput struct {
-	Name           *string    `json:"name"`
-	OwnerUserID    int64      `json:"owner_user_id"`
-	IPWhitelist    *[]string  `json:"ip_whitelist"`
-	Status         *string    `json:"status"`
-	Version        int        `json:"version"`
-	OverlapSeconds int64      `json:"overlap_seconds"`
-	RouteID        int64      `json:"route_id"`
-	OrderID        int64      `json:"order_id"`
-	ExpiresAt      *time.Time `json:"expires_at"`
-	Code           string     `json:"code"`
-	Capability     string     `json:"capability"`
-	RouteType      string     `json:"route_type"`
-	IntegrationID  *int64     `json:"integration_id"`
-	EndpointID     *int64     `json:"endpoint_id"`
-	Method         string     `json:"method"`
-	Path           string     `json:"path"`
-	RouteGroup     string     `json:"route_group"`
-	Visibility     string     `json:"visibility"`
-	BillingMode    string     `json:"billing_mode"`
-	PriceCents     int64      `json:"price_cents"`
-	UnitsPerCall   int64      `json:"units_per_call"`
-	Currency       string     `json:"currency"`
-	QuotaDaily     int64      `json:"quota_daily"`
-	QuotaMonthly   int64      `json:"quota_monthly"`
+	Name                   *string    `json:"name"`
+	OwnerUserID            int64      `json:"owner_user_id"`
+	SpendLimitDailyCents   *int64     `json:"spend_limit_daily_cents"`
+	SpendLimitMonthlyCents *int64     `json:"spend_limit_monthly_cents"`
+	IPWhitelist            *[]string  `json:"ip_whitelist"`
+	Status                 *string    `json:"status"`
+	Version                int        `json:"version"`
+	OverlapSeconds         int64      `json:"overlap_seconds"`
+	RouteID                int64      `json:"route_id"`
+	OrderID                int64      `json:"order_id"`
+	ExpiresAt              *time.Time `json:"expires_at"`
+	Code                   string     `json:"code"`
+	Capability             string     `json:"capability"`
+	RouteType              string     `json:"route_type"`
+	IntegrationID          *int64     `json:"integration_id"`
+	EndpointID             *int64     `json:"endpoint_id"`
+	Method                 string     `json:"method"`
+	Path                   string     `json:"path"`
+	RouteGroup             string     `json:"route_group"`
+	Visibility             string     `json:"visibility"`
+	BillingMode            string     `json:"billing_mode"`
+	PriceCents             int64      `json:"price_cents"`
+	UnitsPerCall           int64      `json:"units_per_call"`
+	Currency               string     `json:"currency"`
+	QuotaDaily             int64      `json:"quota_daily"`
+	QuotaMonthly           int64      `json:"quota_monthly"`
 }
 
 func (h *AdminHandler) write(ctx context.Context, a Actor, r AdminRoute, id int64, sid, gid string, in adminInput) (any, int, error) {
@@ -225,7 +227,7 @@ func (h *AdminHandler) write(ctx context.Context, a Actor, r AdminRoute, id int6
 		c, key, err := h.lifecycle.Create(ctx, a, name, in.OwnerUserID, whitelist)
 		return map[string]any{"client": ClientView(c), "key": key}, 201, err
 	case "/api-clients/:id":
-		update, err := ValidateClientUpdate(ClientUpdate{Name: in.Name, IPWhitelist: in.IPWhitelist, Status: in.Status}, in.Version)
+		update, err := ValidateClientUpdate(ClientUpdate{Name: in.Name, IPWhitelist: in.IPWhitelist, Status: in.Status, SpendLimitDailyCents: in.SpendLimitDailyCents, SpendLimitMonthlyCents: in.SpendLimitMonthlyCents}, in.Version)
 		if err != nil {
 			return nil, 0, err
 		}

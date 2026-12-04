@@ -76,10 +76,11 @@ func TestBillingIntegrationCodeExpiryTenantAndConcurrentUse(t *testing.T) {
 	require.NoError(t, err)
 	wallet, err := f.money.Open(f.ctx, a, other.AppID)
 	require.NoError(t, err)
+	require.Equal(t, f.wallet.AccountID, wallet.AccountID)
 	_, err = f.money.Redeem(f.ctx, 1, other.AppID, codes[0].Code)
 	require.Equal(t, 90301, errs.From(err).Code)
 	untouched, err := f.ledger.OwnedWallet(f.ctx, a, wallet.ID)
 	require.NoError(t, err)
-	require.Zero(t, untouched.BalanceCents)
+	require.EqualValues(t, 125, untouched.BalanceCents)
 	f.assertFunds(t, 125, 0)
 }

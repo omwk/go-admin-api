@@ -25,7 +25,7 @@ type gatewayClientRow struct {
 	Networks       pq.StringArray `gorm:"column:ip_whitelist;type:inet[]"`
 }
 
-const gatewayClientColumns = "c.id,c.tenant_id,c.app_id,c.name,c.owner_user_id,c.status,c.ip_whitelist,c.version,c.created_at,c.updated_at"
+const gatewayClientColumns = "c.id,c.tenant_id,c.app_id,c.name,c.owner_user_id,c.account_id,c.spend_limit_daily_cents,c.spend_limit_monthly_cents,c.status,c.ip_whitelist,c.version,c.created_at,c.updated_at"
 
 // NewGatewayStore constructs primary-database application lifecycle persistence.
 func NewGatewayStore(database *db.DB) gateway.Store { return &gatewayStore{database: database} }
@@ -49,6 +49,21 @@ func (s *gatewayStore) CreateClient(ctx context.Context, client *gateway.Client)
 	row := gatewayClientRow{Client: *client, Networks: pq.StringArray(client.IPWhitelist)}
 	if err := q.Table("api_client").Create(&row).Error; err != nil {
 		return gatewayDBError(err)
+	}
+	var ownerCount int64
+	if err := q.Table("sys_user").Where("tenant_id=? AND id=? AND status='active' AND deleted_at IS NULL", client.TenantID, client.OwnerUserID).Count(&ownerCount).Error; err != nil {
+		return gatewayDBError(err)
+	}
+	if ownerCount == 1 {
+		wallet, err := ensureBillingAccountWallet(q, client.TenantID, client.OwnerUserID, q.NowFunc().UTC())
+		if err != nil {
+			return err
+		}
+		if err := q.Table("api_client").Where("tenant_id=? AND id=?", client.TenantID, client.ID).Update("account_id", wallet.AccountID).Error; err != nil {
+			return gatewayDBError(err)
+		}
+		accountID := wallet.AccountID
+		row.AccountID = &accountID
 	}
 	*client = row.Client
 	return nil

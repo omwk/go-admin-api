@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oklog/ulid/v2"
 	"github.com/omwk/go-admin-api/internal/kernel/errs"
 )
 
@@ -30,18 +29,15 @@ func NewStatementService(store StatementStore, now func() time.Time) (*Statement
 }
 
 // Generate never changes an issued period or bills the same source twice.
-func (s *StatementService) Generate(ctx context.Context, a Actor, app, month string) (Statement, error) {
+func (s *StatementService) Generate(ctx context.Context, a Actor, accountID int64, month string) (Statement, error) {
 	start, err := time.Parse("2006-01", month)
-	if err != nil || start.After(s.now().UTC()) || a.UserID <= 0 {
-		return Statement{}, Invalid()
-	}
-	if _, err := ulid.ParseStrict(app); err != nil {
+	if err != nil || start.After(s.now().UTC()) || a.UserID <= 0 || accountID <= 0 {
 		return Statement{}, Invalid()
 	}
 	var out Statement
 	err = s.store.Transaction(ctx, func(tx context.Context) error {
 		var err error
-		out, err = s.store.BeginDraft(tx, a, app, start, s.now().UTC())
+		out, err = s.store.BeginDraft(tx, a, accountID, start, s.now().UTC())
 		if err != nil {
 			return err
 		}

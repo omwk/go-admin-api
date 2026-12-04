@@ -72,6 +72,8 @@ func tenantPurgeExemptions() map[string]tenantPurgeExemption {
 		"api_call":                          {"网关调用凭证", false},
 		"api_call_meter":                    {"网关计量凭证", false},
 		"api_quota":                         {"网关配额业务", false},
+		"billing_account":                   {"用户账户及共享钱包归属", false},
+		"client_spend":                      {"Key 消费金额流水", false},
 		"wallet":                            {"钱包余额及账本业务", false},
 		"wallet_txn":                        {"钱包只追加账本", false},
 		"call_charge":                       {"计费扣款凭证", false},

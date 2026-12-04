@@ -78,7 +78,12 @@ func (s *Reconciler) scan(ctx context.Context, run ReconcileRun) (ReconcileRun, 
 	observations := []Difference{}
 	for _, c := range controls {
 		if c.Expected != c.Actual {
-			observations = append(observations, Difference{AppID: c.AppID, Currency: c.Currency, Kind: c.Kind, Expected: c.Expected, Actual: c.Actual, ReferenceID: c.ReferenceID})
+			var accountID *int64
+			if c.AccountID > 0 {
+				value := c.AccountID
+				accountID = &value
+			}
+			observations = append(observations, Difference{AppID: c.AppID, AccountID: accountID, Currency: c.Currency, Kind: c.Kind, Expected: c.Expected, Actual: c.Actual, ReferenceID: c.ReferenceID})
 		}
 	}
 	if err := s.store.Observe(ctx, run, observations, run.LastCallID, 0); err != nil {

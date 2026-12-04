@@ -57,6 +57,8 @@ func PublicError(err error) error {
 		return errs.New(80202, 502, "上游服务不可用")
 	case 80203:
 		return errs.New(80203, 502, "上游响应过大")
+	case 80204:
+		return errs.New(80204, 429, "Key 已达消费上限")
 	case 40101, 50101, 30101, 10003, 20108:
 		return ResourceUnavailable()
 	case 10006:

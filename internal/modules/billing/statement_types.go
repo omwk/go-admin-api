@@ -9,7 +9,8 @@ import (
 type Statement struct {
 	ID          int64      `json:"id"`
 	TenantID    int64      `json:"-"`
-	AppID       string     `json:"app_id"`
+	AccountID   int64      `json:"account_id"`
+	AppID       string     `json:"app_id,omitempty"`
 	Currency    string     `json:"currency"`
 	PeriodStart time.Time  `json:"period_start"`
 	PeriodEnd   time.Time  `json:"period_end"`
@@ -31,6 +32,7 @@ type StatementLine struct {
 	TenantID            int64     `json:"-"`
 	StatementID         int64     `json:"-"`
 	SourceKey           string    `json:"source_key"`
+	AppID               string    `json:"app_id"`
 	Kind                string    `json:"kind"`
 	AmountCents         int64     `json:"amount_cents"`
 	Units               int64     `json:"units"`
@@ -54,6 +56,7 @@ type StatementDetail struct {
 
 // StatementFilter bounds owner-scoped list and detail reads.
 type StatementFilter struct {
+	AccountID      int64
 	AppID          string
 	Page, PageSize int
 	After          int64
@@ -70,7 +73,7 @@ type StatementPage struct {
 // StatementStore joins financial evidence and audit in the service transaction.
 type StatementStore interface {
 	Transaction(context.Context, func(context.Context) error) error
-	BeginDraft(context.Context, Actor, string, time.Time, time.Time) (Statement, error)
+	BeginDraft(context.Context, Actor, int64, time.Time, time.Time) (Statement, error)
 	ClearLines(context.Context, Statement) error
 	SourceLines(context.Context, Statement, string) ([]StatementLine, error)
 	InsertLines(context.Context, Statement, []StatementLine) error

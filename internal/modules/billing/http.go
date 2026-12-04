@@ -44,7 +44,7 @@ func RegisterAdminRoutes(router *gin.Engine, auth *identity.AuthService, profile
 }
 
 type walletInput struct {
-	AppID       string     `json:"app_id"`
+	OwnerUserID int64      `json:"owner_user_id"`
 	AmountCents int64      `json:"amount_cents"`
 	Note        string     `json:"note"`
 	Count       int        `json:"count"`
@@ -98,13 +98,7 @@ func (h *AdminHandler) read(c *gin.Context, a Actor, id int64) {
 	var err error
 	switch c.FullPath() {
 	case "/api/v1/admin/wallets":
-		var wallets []Wallet
-		wallets, err = h.money.Wallets(ctx, a)
-		views := make([]walletView, 0, len(wallets))
-		for _, w := range wallets {
-			views = append(views, viewWallet(w))
-		}
-		out = views
+		out, err = h.money.store.AccountWallets(ctx, a)
 	case "/api/v1/admin/wallets/:id":
 		var w Wallet
 		w, err = h.money.store.OwnedWallet(ctx, a, id)
@@ -138,12 +132,25 @@ func (h *AdminHandler) codePage(c *gin.Context, a Actor) (CodePage, error) {
 }
 
 type walletView struct {
-	Wallet
-	AvailableCents int64 `json:"available_cents"`
+	ID             int64     `json:"id"`
+	AccountID      int64     `json:"account_id"`
+	AppID          *string   `json:"app_id"`
+	Currency       string    `json:"currency"`
+	BalanceCents   int64     `json:"balance_cents"`
+	FrozenCents    int64     `json:"frozen_cents"`
+	Version        int       `json:"version"`
+	Status         string    `json:"status"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	AvailableCents int64     `json:"available_cents"`
 }
 
 func viewWallet(w Wallet) walletView {
-	return walletView{Wallet: w, AvailableCents: w.BalanceCents - w.FrozenCents}
+	var appID *string
+	if w.AppID != "" {
+		appID = &w.AppID
+	}
+	return walletView{ID: w.ID, AccountID: w.AccountID, AppID: appID, Currency: w.Currency, BalanceCents: w.BalanceCents,
+		FrozenCents: w.FrozenCents, Version: w.Version, Status: w.Status, UpdatedAt: w.UpdatedAt, AvailableCents: w.BalanceCents - w.FrozenCents}
 }
 
 type txnView struct {

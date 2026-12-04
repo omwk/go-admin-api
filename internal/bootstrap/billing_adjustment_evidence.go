@@ -59,7 +59,9 @@ func (s *billingStatementStore) Adjustments(ctx context.Context, a billing.Actor
 	defer cancel()
 	out := billing.AdjustmentPage{Items: []billing.Adjustment{}, Page: f.Page, PageSize: f.PageSize}
 	query := ownedStatementQuery(q, a, "billing_adjustment")
-	if f.AppID != "" {
+	if f.AccountID > 0 {
+		query = query.Where("app_id IN (SELECT app_id FROM api_client WHERE tenant_id=? AND account_id=?)", a.TenantID, f.AccountID)
+	} else if f.AppID != "" {
 		query = query.Where("app_id=?", f.AppID)
 	}
 	if err := query.Count(&out.Total).Error; err != nil {

@@ -27,6 +27,20 @@ func (s *Service) Open(ctx context.Context, a Actor, app string) (Wallet, error)
 	return out, err
 }
 
+// OpenAccount creates or returns an owner's shared wallet.
+func (s *Service) OpenAccount(ctx context.Context, a Actor, ownerID int64) (Wallet, error) {
+	if ownerID <= 0 {
+		return Wallet{}, Invalid()
+	}
+	var out Wallet
+	err := s.store.Transaction(ctx, func(tx context.Context) error {
+		var err error
+		out, err = s.store.OpenAccount(tx, a, ownerID, s.now().UTC())
+		return err
+	})
+	return out, err
+}
+
 // Wallets lists only the actor's application wallets.
 func (s *Service) Wallets(ctx context.Context, a Actor) ([]Wallet, error) {
 	return s.store.Wallets(ctx, a)

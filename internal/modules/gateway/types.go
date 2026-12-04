@@ -9,16 +9,19 @@ import (
 
 // Client is an application identity, independent of human sessions.
 type Client struct {
-	ID          int64
-	TenantID    int64
-	AppID       string
-	Name        string
-	OwnerUserID int64
-	Status      string
-	IPWhitelist []string `gorm:"-"`
-	Version     int
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID                     int64
+	TenantID               int64
+	AppID                  string
+	Name                   string
+	OwnerUserID            int64
+	AccountID              *int64
+	SpendLimitDailyCents   int64
+	SpendLimitMonthlyCents int64
+	Status                 string
+	IPWhitelist            []string `gorm:"-"`
+	Version                int
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 // Secret contains encrypted key material and is never an HTTP DTO.

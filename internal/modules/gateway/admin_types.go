@@ -9,20 +9,25 @@ import (
 
 // ClientInfo is the management projection without key material.
 type ClientInfo struct {
-	ID          int64    `json:"id"`
-	AppID       string   `json:"app_id"`
-	Name        string   `json:"name"`
-	OwnerUserID int64    `json:"owner_user_id"`
-	Status      string   `json:"status"`
-	Version     int      `json:"version"`
-	IPWhitelist []string `json:"ip_whitelist"`
+	ID                     int64    `json:"id"`
+	AppID                  string   `json:"app_id"`
+	Name                   string   `json:"name"`
+	OwnerUserID            int64    `json:"owner_user_id"`
+	AccountID              int64    `json:"account_id"`
+	SpendLimitDailyCents   int64    `json:"spend_limit_daily_cents"`
+	SpendLimitMonthlyCents int64    `json:"spend_limit_monthly_cents"`
+	Status                 string   `json:"status"`
+	Version                int      `json:"version"`
+	IPWhitelist            []string `json:"ip_whitelist"`
 }
 
 // ClientUpdate contains the mutable client fields supplied by an administrator.
 type ClientUpdate struct {
-	Name        *string
-	IPWhitelist *[]string
-	Status      *string
+	Name                   *string
+	IPWhitelist            *[]string
+	Status                 *string
+	SpendLimitDailyCents   *int64
+	SpendLimitMonthlyCents *int64
 }
 
 // RouteGrantInfo is the management projection for one client route grant.
@@ -97,7 +102,7 @@ func NormalizeIPWhitelist(values []string) ([]string, error) {
 
 // ValidateClientUpdate checks the mutable fields and normalizes a supplied whitelist.
 func ValidateClientUpdate(update ClientUpdate, version int) (ClientUpdate, error) {
-	if version <= 0 || update.Name == nil && update.IPWhitelist == nil && update.Status == nil {
+	if version <= 0 || update.Name == nil && update.IPWhitelist == nil && update.Status == nil && update.SpendLimitDailyCents == nil && update.SpendLimitMonthlyCents == nil {
 		return ClientUpdate{}, Invalid()
 	}
 	if update.Name != nil {
@@ -117,10 +122,17 @@ func ValidateClientUpdate(update ClientUpdate, version int) (ClientUpdate, error
 	if update.Status != nil && *update.Status != "active" && *update.Status != "suspended" {
 		return ClientUpdate{}, Invalid()
 	}
+	if update.SpendLimitDailyCents != nil && *update.SpendLimitDailyCents < 0 || update.SpendLimitMonthlyCents != nil && *update.SpendLimitMonthlyCents < 0 {
+		return ClientUpdate{}, Invalid()
+	}
 	return update, nil
 }
 
 // ClientView constructs the management DTO explicitly.
 func ClientView(c Client) ClientInfo {
-	return ClientInfo{ID: c.ID, AppID: c.AppID, Name: c.Name, OwnerUserID: c.OwnerUserID, Status: c.Status, Version: c.Version, IPWhitelist: append([]string{}, c.IPWhitelist...)}
+	accountID := int64(0)
+	if c.AccountID != nil {
+		accountID = *c.AccountID
+	}
+	return ClientInfo{ID: c.ID, AppID: c.AppID, Name: c.Name, OwnerUserID: c.OwnerUserID, AccountID: accountID, SpendLimitDailyCents: c.SpendLimitDailyCents, SpendLimitMonthlyCents: c.SpendLimitMonthlyCents, Status: c.Status, Version: c.Version, IPWhitelist: append([]string{}, c.IPWhitelist...)}
 }

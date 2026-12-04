@@ -12,7 +12,7 @@ import (
 )
 
 const reconcileRunColumns = "id,tenant_id,service_date,posting_date,cutoff_at,actor_id,trigger,status,last_call_id,calls,differences,finished_at,command_key"
-const reconcileDiffColumns = "id,run_id,tenant_id,app_id,currency,service_date,posting_date,call_id,kind,expected,actual,reference_id,fingerprint,status,created_at,resolved_at,resolved_by"
+const reconcileDiffColumns = "id,run_id,tenant_id,account_id,app_id,currency,service_date,posting_date,call_id,kind,expected,actual,reference_id,fingerprint,status,created_at,resolved_at,resolved_by"
 
 func (s *billingReconcileStore) BeginRun(ctx context.Context, in billing.ReconcileRun) (billing.ReconcileRun, error) {
 	err := s.database.Transaction(ctx, func(tx context.Context) error {
@@ -142,7 +142,7 @@ func (s *billingReconcileStore) Differences(ctx context.Context, a billing.Actor
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	rows := []billing.Difference{}
-	query := q.Table("billing_reconcile_diff").Select(reconcileDiffColumns).Where("tenant_id=? AND app_id IN (SELECT app_id FROM api_client WHERE tenant_id=? AND owner_user_id=?)", a.TenantID, a.TenantID, a.UserID)
+	query := q.Table("billing_reconcile_diff").Select(reconcileDiffColumns).Where("tenant_id=? AND (account_id IN (SELECT id FROM billing_account WHERE tenant_id=? AND owner_user_id=?) OR app_id IN (SELECT app_id FROM api_client WHERE tenant_id=? AND owner_user_id=?))", a.TenantID, a.TenantID, a.UserID, a.TenantID, a.UserID)
 	if date != "" {
 		if _, err := time.Parse("2006-01-02", date); err != nil {
 			return nil, billing.Invalid()

@@ -48,7 +48,7 @@ func (h *AdminHandler) execute(ctx context.Context, a Actor, id int64, path stri
 func (h *AdminHandler) write(ctx context.Context, a Actor, id int64, path string, in walletInput, key string) (any, error) {
 	switch path {
 	case "/api/v1/admin/wallets":
-		w, err := h.money.Open(ctx, a, in.AppID)
+		w, err := h.money.OpenAccount(ctx, a, in.OwnerUserID)
 		return viewWallet(w), err
 	case "/api/v1/admin/wallets/:id/recharge":
 		w, err := h.money.Topup(ctx, a, id, in.AmountCents, in.Note, key)

@@ -12,14 +12,27 @@ func (s *billingStatementStore) ReadyToIssue(ctx context.Context, st billing.Sta
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	var ready bool
-	err := q.Raw(`SELECT
+	appScope := "app_id=?"
+	appArgs := []any{st.AppID}
+	if st.AccountID > 0 {
+		appScope = "app_id IN (SELECT app_id FROM api_client WHERE tenant_id=? AND account_id=?)"
+		appArgs = []any{st.TenantID, st.AccountID}
+	}
+	statement := `SELECT
  EXISTS(SELECT 1 FROM billing_reconcile_month WHERE tenant_id=? AND period_start=? AND covered_through>=?)
- AND NOT EXISTS(SELECT 1 FROM billing_reconcile_diff WHERE tenant_id=? AND app_id=? AND status='open' AND service_date<?)
- AND NOT EXISTS(SELECT 1 FROM call_charge WHERE tenant_id=? AND app_id=? AND state='reserved' AND service_date<?)
- AND NOT EXISTS(SELECT 1 FROM billing_adjustment WHERE tenant_id=? AND app_id=? AND status='open' AND period_start<?)
+ AND NOT EXISTS(SELECT 1 FROM billing_reconcile_diff WHERE tenant_id=? AND ` + appScope + ` AND status='open' AND service_date<?)
+ AND NOT EXISTS(SELECT 1 FROM call_charge WHERE tenant_id=? AND ` + appScope + ` AND state='reserved' AND service_date<?)
+ AND NOT EXISTS(SELECT 1 FROM billing_adjustment WHERE tenant_id=? AND ` + appScope + ` AND status='open' AND period_start<?)
  AND NOT EXISTS(SELECT 1 FROM billing_statement_line l WHERE l.tenant_id=? AND l.statement_id=? AND NOT EXISTS(
- SELECT 1 FROM billing_reconcile_run r WHERE r.tenant_id=l.tenant_id AND r.service_date=l.service_date AND r.status='completed' AND r.trigger<>'compensation' AND r.cutoff_at>=l.occurred_at))`,
-		st.TenantID, st.PeriodStart, st.PeriodEnd, st.TenantID, st.AppID, st.PeriodEnd, st.TenantID, st.AppID, st.PeriodEnd, st.TenantID, st.AppID, st.PeriodEnd, st.TenantID, st.ID).Row().Scan(&ready)
+	 SELECT 1 FROM billing_reconcile_run r WHERE r.tenant_id=l.tenant_id AND r.service_date=l.service_date AND r.status='completed' AND r.trigger<>'compensation' AND r.cutoff_at>=l.occurred_at))`
+	args := []any{st.TenantID, st.PeriodStart, st.PeriodEnd}
+	for i := 0; i < 3; i++ {
+		args = append(args, st.TenantID)
+		args = append(args, appArgs...)
+		args = append(args, st.PeriodEnd)
+	}
+	args = append(args, st.TenantID, st.ID)
+	err := q.Raw(statement, args...).Row().Scan(&ready)
 	if err != nil {
 		return billing.Unavailable()
 	}
