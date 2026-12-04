@@ -41,8 +41,20 @@ func (s *billingStore) ReserveSource(ctx context.Context, c *billing.Charge, at 
 		}
 		c.Source, c.EntitlementID, c.ReservedUnits = e.Kind, e.ID, amount
 	} else {
-		w, err := s.Wallet(ctx, c.TenantID, c.AppID)
+		client, err := lockBillingClient(q, c.TenantID, c.AppID)
 		if err != nil {
+			return err
+		}
+		w, err := ensureBillingAccountWallet(q, c.TenantID, client.OwnerUserID, at)
+		if err != nil {
+			return err
+		}
+		if client.AccountID == 0 {
+			if err := q.Table("api_client").Where("tenant_id=? AND id=?", c.TenantID, client.ID).Update("account_id", w.AccountID).Error; err != nil {
+				return billing.Unavailable()
+			}
+		}
+		if err := checkBillingSpendLimit(q, client.ID, client.SpendLimitDailyCents, client.SpendLimitMonthlyCents, c.PreCents, c.CreatedAt); err != nil {
 			return err
 		}
 		c.Source, c.WalletID = "wallet", w.ID
@@ -51,6 +63,52 @@ func (s *billingStore) ReserveSource(ctx context.Context, c *billing.Charge, at 
 		Updates(map[string]any{"source": c.Source, "wallet_id": c.WalletID, "entitlement_id": c.EntitlementID, "reserved_units": c.ReservedUnits})
 	if result.Error != nil || result.RowsAffected != 1 {
 		return billing.Unavailable()
+	}
+	return nil
+}
+
+type billingClientSpendRow struct {
+	ID                     int64
+	OwnerUserID            int64
+	AccountID              int64
+	SpendLimitDailyCents   int64
+	SpendLimitMonthlyCents int64
+}
+
+func lockBillingClient(q *gorm.DB, tenant int64, app string) (billingClientSpendRow, error) {
+	var client billingClientSpendRow
+	query := q.Table("api_client").Select("id,owner_user_id,coalesce(account_id,0) account_id,spend_limit_daily_cents,spend_limit_monthly_cents").
+		Where("tenant_id=? AND app_id=? AND status='active'", tenant, app)
+	err := query.Take(&client).Error
+	if err != nil {
+		return client, billingDBError(err)
+	}
+	if client.SpendLimitDailyCents > 0 || client.SpendLimitMonthlyCents > 0 {
+		err = q.Table("api_client").Select("id,owner_user_id,coalesce(account_id,0) account_id,spend_limit_daily_cents,spend_limit_monthly_cents").
+			Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND id=? AND status='active'", tenant, client.ID).Take(&client).Error
+		if err != nil {
+			return client, billingDBError(err)
+		}
+	}
+	return client, nil
+}
+
+func checkBillingSpendLimit(q *gorm.DB, clientID, dailyLimit, monthlyLimit, estimate int64, at time.Time) error {
+	day := billingUTCDay(at)
+	var daily int64
+	if err := q.Table("client_spend").Select("coalesce(sum(spent_cents),0)").Where("client_id=? AND day=?", clientID, day).Scan(&daily).Error; err != nil {
+		return billing.Unavailable()
+	}
+	if dailyLimit > 0 && (daily > dailyLimit || estimate > dailyLimit-daily) {
+		return billing.SpendLimitExceeded()
+	}
+	month := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
+	var monthly int64
+	if err := q.Table("client_spend").Select("coalesce(sum(spent_cents),0)").Where("client_id=? AND day>=? AND day<?", clientID, month, month.AddDate(0, 1, 0)).Scan(&monthly).Error; err != nil {
+		return billing.Unavailable()
+	}
+	if monthlyLimit > 0 && (monthly > monthlyLimit || estimate > monthlyLimit-monthly) {
+		return billing.SpendLimitExceeded()
 	}
 	return nil
 }

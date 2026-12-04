@@ -86,7 +86,15 @@ func (h *statementHandler) read(c *gin.Context, a Actor, id int64) {
 		httpx.Fail(c, Invalid())
 		return
 	}
-	f := StatementFilter{AppID: c.Query("app_id"), Page: page, PageSize: size, After: after}
+	accountID := int64(0)
+	if value := c.Query("account_id"); value != "" {
+		accountID, err = strconv.ParseInt(value, 10, 64)
+		if err != nil || accountID <= 0 {
+			httpx.Fail(c, Invalid())
+			return
+		}
+	}
+	f := StatementFilter{AccountID: accountID, Page: page, PageSize: size, After: after}
 	var out any
 	switch c.FullPath() {
 	case "/api/v1/admin/billing-statements":
@@ -139,13 +147,13 @@ func (h *statementHandler) write(ctx context.Context, a Actor, id int64, path st
 	switch path {
 	case "/api/v1/admin/billing-statements:generate":
 		var in struct {
-			AppID string `json:"app_id"`
-			Month string `json:"month"`
+			AccountID int64  `json:"account_id"`
+			Month     string `json:"month"`
 		}
 		if err := decodeBenefit(raw, &in); err != nil {
 			return nil, err
 		}
-		return h.service.Generate(ctx, a, in.AppID, in.Month)
+		return h.service.Generate(ctx, a, in.AccountID, in.Month)
 	case "/api/v1/admin/billing-statements/:id/issue":
 		var in struct {
 			Version int    `json:"version"`

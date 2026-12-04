@@ -185,3 +185,48 @@ func TestBillingGatewayIntegrationUnavailableChargePort(t *testing.T) {
 		require.Zero(t, count)
 	}
 }
+
+func TestBillingGatewayIntegrationDailySpendLimit80204(t *testing.T) {
+	// BE-IDN-054 §3 #4 and #7: the actual settlement is counted and the next key call is rejected.
+	f := newBillingHTTPFixture(t, 100)
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	require.NoError(t, q.Table("api_client").Where("tenant_id=? AND id=?", 1, f.client.ID).Update("spend_limit_daily_cents", 5).Error)
+	f.handler = f.open(t, gatewayStatusFunc(func(context.Context, gateway.Principal, string) (gateway.OpenOrderStatus, error) {
+		return gateway.OpenOrderStatus{ID: f.grant.PublicID, Status: "completed", UpdatedAt: f.now}, nil
+	}))
+	w, _ := f.serve(t, f.signed(t, "GET", f.publicPath(), "daily-spend-first", nil))
+	require.Equal(t, 200, w.Code, w.Body.String())
+	w, body := f.serve(t, f.signed(t, "GET", f.publicPath(), "daily-spend-second", nil))
+	require.Equal(t, 429, w.Code, w.Body.String())
+	require.JSONEq(t, "80204", string(body["code"]))
+	var spent int64
+	require.NoError(t, q.Table("client_spend").Select("coalesce(sum(spent_cents),0)").Where("client_id=? AND day=?", f.client.ID, billingUTCDay(f.now)).Scan(&spent).Error)
+	require.EqualValues(t, 5, spent)
+	t.Logf("limit response status=%d code=%s; client_spend actual spent_cents=%d", w.Code, body["code"], spent)
+}
+
+func TestBillingGatewayIntegrationMonthlySpendLimitAcrossDays(t *testing.T) {
+	// BE-IDN-054 §3 #5: a UTC day reset does not reset the monthly spend ceiling.
+	f := newBillingHTTPFixture(t, 100)
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	require.NoError(t, q.Table("api_client").Where("tenant_id=? AND id=?", 1, f.client.ID).Updates(map[string]any{"spend_limit_daily_cents": 5, "spend_limit_monthly_cents": 5}).Error)
+	f.handler = f.open(t, gatewayStatusFunc(func(context.Context, gateway.Principal, string) (gateway.OpenOrderStatus, error) {
+		return gateway.OpenOrderStatus{ID: f.grant.PublicID, Status: "completed", UpdatedAt: f.now}, nil
+	}))
+	w, _ := f.serve(t, f.signed(t, "GET", f.publicPath(), "monthly-spend-first", nil))
+	require.Equal(t, 200, w.Code, w.Body.String())
+	f.now = f.now.AddDate(0, 0, 1)
+	w, body := f.serve(t, f.signed(t, "GET", f.publicPath(), "monthly-spend-next-day", nil))
+	require.Equal(t, 429, w.Code, w.Body.String())
+	require.JSONEq(t, "80204", string(body["code"]))
+	var currentDay, currentMonth int64
+	require.NoError(t, q.Table("client_spend").Select("coalesce(sum(spent_cents),0)").Where("client_id=? AND day=?", f.client.ID, billingUTCDay(f.now)).Scan(&currentDay).Error)
+	monthStart := billingUTCDay(f.now)
+	monthStart = time.Date(monthStart.Year(), monthStart.Month(), 1, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, q.Table("client_spend").Select("coalesce(sum(spent_cents),0)").Where("client_id=? AND day>=? AND day<?", f.client.ID, monthStart, monthStart.AddDate(0, 1, 0)).Scan(&currentMonth).Error)
+	require.Zero(t, currentDay)
+	require.EqualValues(t, 5, currentMonth)
+	t.Logf("next-day response status=%d code=%s; current-day spent_cents=%d monthly spent_cents=%d", w.Code, body["code"], currentDay, currentMonth)
+}

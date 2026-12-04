@@ -14,25 +14,25 @@ import (
 
 type billingStatementStore struct{ database *db.DB }
 
-const statementColumns = "id,tenant_id,app_id,currency,period_start,period_end,status,total_cents,total_units,cutoff_at,source_hash,version,created_at,updated_at,issued_at,issued_by"
-const statementLineColumns = "id,tenant_id,statement_id,source_key,kind,amount_cents,units,price_cents,quantity,route_version,entitlement_id,call_id,original_txn_id,original_statement_id,service_date,occurred_at"
+const statementColumns = "id,tenant_id,coalesce(account_id,0) account_id,coalesce(app_id,'') app_id,currency,period_start,period_end,status,total_cents,total_units,cutoff_at,source_hash,version,created_at,updated_at,issued_at,issued_by"
+const statementLineColumns = "id,tenant_id,statement_id,source_key,app_id,kind,amount_cents,units,price_cents,quantity,route_version,entitlement_id,call_id,original_txn_id,original_statement_id,service_date,occurred_at"
 const adjustmentColumns = "id,tenant_id,app_id,currency,original_txn_id,kind,amount_cents,diff_id,reason,evidence,actor_id,idempotency_key,request_hash,status,period_start,created_at,applied_at,ledger_txn_id"
 
 func (s *billingStatementStore) Transaction(ctx context.Context, fn func(context.Context) error) error {
 	return s.database.Transaction(ctx, fn)
 }
 
-func (s *billingStatementStore) lockApp(ctx context.Context, a billing.Actor, app string) error {
+func (s *billingStatementStore) lockAccount(ctx context.Context, a billing.Actor, accountID int64) error {
 	if !db.InTransaction(ctx) {
 		return billing.Unavailable()
 	}
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
-	if err := q.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "billing:statement:"+strconv.FormatInt(a.TenantID, 10)+":"+app).Error; err != nil {
+	if err := q.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "billing:statement:"+strconv.FormatInt(a.TenantID, 10)+":"+strconv.FormatInt(accountID, 10)).Error; err != nil {
 		return billing.Unavailable()
 	}
 	var count int64
-	err := q.Table("api_client").Where("tenant_id=? AND app_id=? AND owner_user_id=?", a.TenantID, app, a.UserID).Count(&count).Error
+	err := q.Table("billing_account").Where("tenant_id=? AND id=? AND owner_user_id=? AND status='active'", a.TenantID, accountID, a.UserID).Count(&count).Error
 	if err != nil {
 		return billing.Unavailable()
 	}
@@ -42,17 +42,37 @@ func (s *billingStatementStore) lockApp(ctx context.Context, a billing.Actor, ap
 	return nil
 }
 
-func (s *billingStatementStore) BeginDraft(ctx context.Context, a billing.Actor, app string, start, at time.Time) (billing.Statement, error) {
-	if err := s.lockApp(ctx, a, app); err != nil {
+func (s *billingStatementStore) lockApp(ctx context.Context, a billing.Actor, app string) error {
+	if !db.InTransaction(ctx) {
+		return billing.Unavailable()
+	}
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	if err := q.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "billing:adjustment:"+strconv.FormatInt(a.TenantID, 10)+":"+app).Error; err != nil {
+		return billing.Unavailable()
+	}
+	var count int64
+	if err := q.Table("api_client").Where("tenant_id=? AND app_id=? AND owner_user_id=?", a.TenantID, app, a.UserID).Count(&count).Error; err != nil {
+		return billing.Unavailable()
+	}
+	if count != 1 {
+		return billing.Missing()
+	}
+	return nil
+}
+
+func (s *billingStatementStore) BeginDraft(ctx context.Context, a billing.Actor, accountID int64, start, at time.Time) (billing.Statement, error) {
+	if err := s.lockAccount(ctx, a, accountID); err != nil {
 		return billing.Statement{}, err
 	}
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
-	out := billing.Statement{TenantID: a.TenantID, AppID: app, Currency: billing.Currency, PeriodStart: start, PeriodEnd: start.AddDate(0, 1, 0), Status: "draft", CutoffAt: at, Version: 1, CreatedAt: at, UpdatedAt: at}
-	if err := q.Table("billing_statement").Clauses(clause.OnConflict{DoNothing: true}).Create(&out).Error; err != nil {
+	out := billing.Statement{TenantID: a.TenantID, AccountID: accountID, Currency: billing.Currency, PeriodStart: start, PeriodEnd: start.AddDate(0, 1, 0), Status: "draft", CutoffAt: at, Version: 1, CreatedAt: at, UpdatedAt: at}
+	row := map[string]any{"tenant_id": a.TenantID, "account_id": accountID, "app_id": nil, "currency": billing.Currency, "period_start": start, "period_end": start.AddDate(0, 1, 0), "status": "draft", "cutoff_at": at, "version": 1, "created_at": at, "updated_at": at}
+	if err := q.Table("billing_statement").Clauses(clause.OnConflict{DoNothing: true}).Create(row).Error; err != nil {
 		return out, billing.Unavailable()
 	}
-	err := q.Table("billing_statement").Select(statementColumns).Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND app_id=? AND currency=? AND period_start=?", a.TenantID, app, billing.Currency, start).Take(&out).Error
+	err := q.Table("billing_statement").Select(statementColumns).Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND account_id=? AND currency=? AND period_start=?", a.TenantID, accountID, billing.Currency, start).Take(&out).Error
 	return out, billingDBError(err)
 }
 
@@ -90,7 +110,7 @@ func (s *billingStatementStore) OwnedStatement(ctx context.Context, a billing.Ac
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	var out billing.Statement
-	query := ownedStatementQuery(q, a, "billing_statement").Select(statementColumns).Where("id=?", id)
+	query := ownedBillingStatementQuery(q, a).Select(statementColumns).Where("id=?", id)
 	if db.InTransaction(ctx) {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
@@ -100,6 +120,10 @@ func (s *billingStatementStore) OwnedStatement(ctx context.Context, a billing.Ac
 
 func ownedStatementQuery(q *gorm.DB, a billing.Actor, table string) *gorm.DB {
 	return q.Table(table).Where("tenant_id=? AND app_id IN (SELECT app_id FROM api_client WHERE tenant_id=? AND owner_user_id=?)", a.TenantID, a.TenantID, a.UserID)
+}
+
+func ownedBillingStatementQuery(q *gorm.DB, a billing.Actor) *gorm.DB {
+	return q.Table("billing_statement").Where("tenant_id=? AND (account_id IN (SELECT id FROM billing_account WHERE tenant_id=? AND owner_user_id=?) OR app_id IN (SELECT app_id FROM api_client WHERE tenant_id=? AND owner_user_id=?))", a.TenantID, a.TenantID, a.UserID, a.TenantID, a.UserID)
 }
 
 func (s *billingStatementStore) StatementLines(ctx context.Context, st billing.Statement, after int64, size int) ([]billing.StatementLine, error) {
@@ -114,9 +138,9 @@ func (s *billingStatementStore) Statements(ctx context.Context, a billing.Actor,
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	out := billing.StatementPage{Items: []billing.Statement{}, Page: f.Page, PageSize: f.PageSize}
-	query := ownedStatementQuery(q, a, "billing_statement")
-	if f.AppID != "" {
-		query = query.Where("app_id=?", f.AppID)
+	query := ownedBillingStatementQuery(q, a)
+	if f.AccountID > 0 {
+		query = query.Where("account_id=? OR app_id IN (SELECT app_id FROM api_client WHERE tenant_id=? AND account_id=?)", f.AccountID, a.TenantID, f.AccountID)
 	}
 	if err := query.Count(&out.Total).Error; err != nil {
 		return out, billing.Unavailable()

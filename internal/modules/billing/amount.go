@@ -32,6 +32,9 @@ func Inactive() error { return errs.New(90103, 403, "钱包已停用") }
 // FrozenInsufficient reports an inconsistent reservation without borrowing another call's funds.
 func FrozenInsufficient() error { return errs.New(90104, 409, "冻结金额不足") }
 
+// SpendLimitExceeded rejects a call whose estimate would exceed its owner's key limit.
+func SpendLimitExceeded() error { return errs.New(80204, 429, "Key 已达消费上限") }
+
 // Mismatch rejects reuse of an operation identity with different content.
 func Mismatch() error { return errs.New(10006, 409, "幂等键与请求不一致") }
 

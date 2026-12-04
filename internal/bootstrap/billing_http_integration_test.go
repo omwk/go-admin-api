@@ -75,6 +75,9 @@ func TestBillingHTTPIntegrationRechargeManagementAndRedeem(t *testing.T) {
 	w, body = f.manage(t, "POST", "/recharge-codes", map[string]any{"amount_cents": 25, "count": 1}, "one-code")
 	require.Equal(t, 201, w.Code)
 	require.JSONEq(t, `{"delivered":true}`, string(body["data"]))
+	beforeRedeem, err := f.money.Balance(f.ctx, 1, f.client.AppID)
+	require.NoError(t, err)
+	require.EqualValues(t, 150, beforeRedeem.BalanceCents)
 	w, _ = f.serve(t, f.signed(t, "POST", "/open/v1/recharge-code", "redeem", map[string]any{"code": codes[0].Code}))
 	require.Equal(t, 200, w.Code, w.Body.String())
 	w, _ = f.serve(t, f.signed(t, "POST", "/open/v1/recharge-code", "redeem", map[string]any{"code": codes[0].Code}))
@@ -93,5 +96,17 @@ func TestBillingHTTPIntegrationRechargeManagementAndRedeem(t *testing.T) {
 	require.NotContains(t, raw, codes[0].Code)
 	w, body = f.manage(t, "GET", "/wallets", nil, "")
 	require.Equal(t, http.StatusOK, w.Code)
-	require.Contains(t, string(body["data"]), "available_cents")
+	var wallets []billing.AccountWallet
+	require.NoError(t, json.Unmarshal(body["data"], &wallets))
+	require.Len(t, wallets, 1)
+	require.Equal(t, f.wallet.AccountID, wallets[0].AccountID)
+	require.Equal(t, f.gatewayActor().UserID, wallets[0].OwnerUserID)
+	require.Nil(t, wallets[0].AppID)
+	w, body = f.manage(t, "POST", "/wallets", map[string]any{"owner_user_id": f.gatewayActor().UserID}, "open-account")
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var opened billing.Wallet
+	require.NoError(t, json.Unmarshal(body["data"], &opened))
+	require.Equal(t, f.wallet.ID, opened.ID)
+	w, _ = f.manage(t, "POST", "/wallets", map[string]any{"app_id": f.client.AppID}, "old-app-wallet")
+	require.Equal(t, http.StatusBadRequest, w.Code)
 }

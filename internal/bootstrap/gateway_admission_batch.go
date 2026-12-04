@@ -85,6 +85,8 @@ func admissionError(code int) error {
 		return billing.Inactive()
 	case 90104:
 		return billing.FrozenInsufficient()
+	case 80204:
+		return billing.SpendLimitExceeded()
 	default:
 		return gateway.Unavailable()
 	}

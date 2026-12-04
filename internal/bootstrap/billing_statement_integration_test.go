@@ -40,7 +40,7 @@ func TestBillingStatementIntegrationDraftExactRebuildAndScope(t *testing.T) {
 	billingSucceed(t, f)
 	svc := billingStatements(t, f)
 	a := billingStatementActor(f)
-	st, err := svc.Generate(f.ctx, a, f.client.AppID, "2026-11")
+	st, err := svc.Generate(f.ctx, a, f.wallet.AccountID, "2026-11")
 	require.NoError(t, err)
 	require.EqualValues(t, 5, st.TotalCents)
 	require.EqualValues(t, 1, st.TotalUnits)
@@ -53,7 +53,7 @@ func TestBillingStatementIntegrationDraftExactRebuildAndScope(t *testing.T) {
 	require.Len(t, next.Lines, 1)
 	require.Equal(t, st.TotalCents, detail.Lines[0].AmountCents+next.Lines[0].AmountCents)
 	oldHash := st.SourceHash
-	st, err = svc.Generate(f.ctx, a, f.client.AppID, "2026-11")
+	st, err = svc.Generate(f.ctx, a, f.wallet.AccountID, "2026-11")
 	require.NoError(t, err)
 	require.Equal(t, oldHash, st.SourceHash)
 	require.EqualValues(t, 5, st.TotalCents)
@@ -65,13 +65,38 @@ func TestBillingStatementIntegrationDraftExactRebuildAndScope(t *testing.T) {
 	require.Empty(t, list.Items)
 }
 
+func TestBillingStatementIntegrationAccountAggregatesKeyLines(t *testing.T) {
+	// BE-IDN-054 §3 #2 and #11: one account statement contains each key's attributed line.
+	f := newBillingHTTPFixture(t, 100)
+	second, _, err := f.life.Create(f.ctx, f.gatewayActor(), "statement second key", f.gatewayActor().UserID, nil)
+	require.NoError(t, err)
+	firstCharge := f.intent()
+	secondCharge := f.calls.NewCall(gateway.Principal{TenantID: 1, ClientID: second.ID, AppID: second.AppID}, f.route, "trace-second", "request-second", "192.0.2.1")
+	for _, app := range []struct {
+		call gateway.Call
+		app  string
+	}{{firstCharge, f.client.AppID}, {secondCharge, second.AppID}} {
+		charge := billing.Charge{CallID: app.call.ID, TenantID: 1, AppID: app.app, Currency: billing.Currency, RouteID: app.call.RouteID, RouteVersion: app.call.RouteVersion, PriceCents: 5, Units: 1, CreatedAt: app.call.CalledAt, DeadlineAt: app.call.DeadlineAt}
+		require.NoError(t, f.money.Freeze(f.ctx, charge))
+		require.NoError(t, f.money.Settle(f.ctx, 1, charge.CallID, 5))
+	}
+	statement, err := billingStatements(t, f).Generate(f.ctx, billingStatementActor(f), f.wallet.AccountID, f.now.Format("2006-01"))
+	require.NoError(t, err)
+	require.Equal(t, f.wallet.AccountID, statement.AccountID)
+	require.EqualValues(t, 10, statement.TotalCents)
+	detail, err := billingStatements(t, f).Detail(f.ctx, billingStatementActor(f), statement.ID, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, detail.Lines, 2)
+	require.ElementsMatch(t, []string{f.client.AppID, second.AppID}, []string{detail.Lines[0].AppID, detail.Lines[1].AppID})
+}
+
 func TestBillingStatementIntegrationIssueImmutableAndLateCall(t *testing.T) {
 	f := newBillingHTTPFixture(t, 100)
 	f.now = time.Date(2026, 11, 30, 23, 59, 58, 0, time.UTC)
 	billingSucceed(t, f)
 	svc := billingStatements(t, f)
 	a := billingStatementActor(f)
-	st, err := svc.Generate(f.ctx, a, f.client.AppID, "2026-11")
+	st, err := svc.Generate(f.ctx, a, f.wallet.AccountID, "2026-11")
 	require.NoError(t, err)
 	_, err = svc.Issue(f.ctx, a, st.ID, st.Version, "month close")
 	require.Error(t, err)
@@ -87,7 +112,7 @@ func TestBillingStatementIntegrationIssueImmutableAndLateCall(t *testing.T) {
 	st, err = svc.Issue(f.ctx, a, st.ID, st.Version, "month close")
 	require.NoError(t, err)
 	require.Equal(t, "issued", st.Status)
-	_, err = svc.Generate(f.ctx, a, f.client.AppID, "2026-11")
+	_, err = svc.Generate(f.ctx, a, f.wallet.AccountID, "2026-11")
 	require.Error(t, err)
 	q, cancel := f.database.WithContext(f.ctx)
 	defer cancel()
@@ -100,7 +125,7 @@ func TestBillingStatementIntegrationIssueImmutableAndLateCall(t *testing.T) {
 	require.NoError(t, f.calls.Start(f.ctx, late))
 	f.now = time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC)
 	require.NoError(t, f.calls.Finish(f.ctx, late.ID, billingSuccessResult()))
-	next, err := svc.Generate(f.ctx, a, f.client.AppID, "2026-12")
+	next, err := svc.Generate(f.ctx, a, f.wallet.AccountID, "2026-12")
 	require.NoError(t, err)
 	require.EqualValues(t, 5, next.TotalCents)
 	detail, err := svc.Detail(f.ctx, a, next.ID, 0, 20)

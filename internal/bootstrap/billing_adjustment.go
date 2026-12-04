@@ -69,6 +69,11 @@ func (s *billingStatementStore) adjustmentOriginal(ctx context.Context, a billin
 	if err != nil {
 		return original, w, err
 	}
+	var attribution struct{ AppID string }
+	if err := q.Table("call_charge").Select("app_id").Where("tenant_id=? AND call_id=?", a.TenantID, original.CallID).Take(&attribution).Error; err != nil {
+		return original, w, billingDBError(err)
+	}
+	w.AppID = attribution.AppID
 	if err := s.lockApp(ctx, a, w.AppID); err != nil {
 		return original, w, err
 	}
@@ -140,7 +145,9 @@ func (s *billingStatementStore) adjustmentPeriod(ctx context.Context, a billing.
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	var last struct{ PeriodEnd *time.Time }
-	if err := q.Table("billing_statement").Select("max(period_end) period_end").Where("tenant_id=? AND app_id=? AND status='issued'", a.TenantID, app).Scan(&last).Error; err != nil {
+	if err := q.Table("billing_statement s").Select("max(s.period_end) period_end").
+		Joins("LEFT JOIN api_client c ON c.tenant_id=s.tenant_id AND c.account_id=s.account_id").
+		Where("s.tenant_id=? AND (s.app_id=? OR c.app_id=?) AND s.status='issued'", a.TenantID, app, app).Scan(&last).Error; err != nil {
 		return period, billing.Unavailable()
 	}
 	if last.PeriodEnd != nil && last.PeriodEnd.After(period) {

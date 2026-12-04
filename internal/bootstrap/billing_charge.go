@@ -55,5 +55,15 @@ func (s *billingStore) EndCharge(ctx context.Context, c billing.Charge) error {
 	if result.Error != nil || result.RowsAffected != 1 {
 		return billing.Unavailable()
 	}
+	if c.Source == "wallet" && c.State == "settled" && c.ActualCents > 0 {
+		day := billingUTCDay(c.CreatedAt)
+		spent := q.Exec(`INSERT INTO client_spend(client_id,tenant_id,day,spent_cents)
+			SELECT id,tenant_id,?,? FROM api_client WHERE tenant_id=? AND app_id=?
+			ON CONFLICT(client_id,day) DO UPDATE SET spent_cents=client_spend.spent_cents+EXCLUDED.spent_cents
+			WHERE client_spend.spent_cents::numeric+EXCLUDED.spent_cents<=9223372036854775807`, day, c.ActualCents, c.TenantID, c.AppID)
+		if spent.Error != nil || spent.RowsAffected != 1 {
+			return billing.Unavailable()
+		}
+	}
 	return nil
 }

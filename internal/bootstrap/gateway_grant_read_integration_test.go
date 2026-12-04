@@ -65,23 +65,29 @@ func TestGatewayGrantReadIntegrationClientAndSortedList(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	validateOpenAPIResponse(t, observationContract(t), "/api/v1/admin/api-clients/{id}", "get", w.Code, w.Body.Bytes())
 	var client struct {
-		ID          int64    `json:"id"`
-		AppID       string   `json:"app_id"`
-		Name        string   `json:"name"`
-		OwnerUserID int64    `json:"owner_user_id"`
-		Status      string   `json:"status"`
-		Version     int      `json:"version"`
-		IPWhitelist []string `json:"ip_whitelist"`
+		ID           int64    `json:"id"`
+		AppID        string   `json:"app_id"`
+		Name         string   `json:"name"`
+		OwnerUserID  int64    `json:"owner_user_id"`
+		AccountID    int64    `json:"account_id"`
+		DailyLimit   int64    `json:"spend_limit_daily_cents"`
+		MonthlyLimit int64    `json:"spend_limit_monthly_cents"`
+		Status       string   `json:"status"`
+		Version      int      `json:"version"`
+		IPWhitelist  []string `json:"ip_whitelist"`
 	}
 	require.NoError(t, json.Unmarshal(body["data"], &client))
 	require.Equal(t, f.client.ID, client.ID)
 	require.Equal(t, f.client.AppID, client.AppID)
 	require.Equal(t, f.client.Name, client.Name)
 	require.Equal(t, f.client.OwnerUserID, client.OwnerUserID)
+	require.NotZero(t, client.AccountID)
+	require.Zero(t, client.DailyLimit)
+	require.Zero(t, client.MonthlyLimit)
 	require.Equal(t, f.client.Status, client.Status)
 	require.Equal(t, f.client.Version, client.Version)
 	require.Empty(t, client.IPWhitelist)
-	require.ElementsMatch(t, []string{"id", "app_id", "name", "owner_user_id", "status", "version", "ip_whitelist"}, mapKeys(mustJSONMap(t, body["data"])))
+	require.ElementsMatch(t, []string{"id", "app_id", "name", "owner_user_id", "account_id", "spend_limit_daily_cents", "spend_limit_monthly_cents", "status", "version", "ip_whitelist"}, mapKeys(mustJSONMap(t, body["data"])))
 
 	emptyClient, _, err := f.life.Create(f.ctx, f.gatewayActor(), "empty-grant-reader", f.gatewayActor().UserID, nil)
 	require.NoError(t, err)

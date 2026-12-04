@@ -131,7 +131,7 @@ func (s *billingReconcileStore) ownedDifference(ctx context.Context, a billing.A
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	var out billing.Difference
-	err := q.Table("billing_reconcile_diff").Select(reconcileDiffColumns).Where("tenant_id=? AND id=? AND app_id IN (SELECT app_id FROM api_client WHERE tenant_id=? AND owner_user_id=?)", a.TenantID, id, a.TenantID, a.UserID).Take(&out).Error
+	err := q.Table("billing_reconcile_diff").Select(reconcileDiffColumns).Where("tenant_id=? AND id=? AND (account_id IN (SELECT id FROM billing_account WHERE tenant_id=? AND owner_user_id=?) OR app_id IN (SELECT app_id FROM api_client WHERE tenant_id=? AND owner_user_id=?))", a.TenantID, id, a.TenantID, a.UserID, a.TenantID, a.UserID).Take(&out).Error
 	return out, billingDBError(err)
 }
 

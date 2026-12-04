@@ -16,11 +16,26 @@ type Wallet struct {
 	Replayed     bool      `json:"-" gorm:"-"`
 	ID           int64     `json:"id"`
 	TenantID     int64     `json:"-"`
+	AccountID    int64     `json:"account_id"`
 	AppID        string    `json:"app_id"`
 	Currency     string    `json:"currency"`
 	BalanceCents int64     `json:"balance_cents"`
 	FrozenCents  int64     `json:"frozen_cents"`
 	Version      int       `json:"version"`
+	Status       string    `json:"status"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// AccountWallet is the management projection for an owner's shared wallet.
+type AccountWallet struct {
+	ID           int64     `json:"id"`
+	AccountID    int64     `json:"account_id"`
+	OwnerUserID  int64     `json:"owner_user_id"`
+	OwnerName    string    `json:"owner_name"`
+	AppID        *string   `json:"app_id"`
+	Currency     string    `json:"currency"`
+	BalanceCents int64     `json:"balance_cents"`
+	FrozenCents  int64     `json:"frozen_cents"`
 	Status       string    `json:"status"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -118,9 +133,11 @@ type Store interface {
 	EntitlementStore
 	Transaction(context.Context, func(context.Context) error) error
 	OpenWallet(context.Context, Actor, string, time.Time) (Wallet, error)
+	OpenAccount(context.Context, Actor, int64, time.Time) (Wallet, error)
 	OwnedWallet(context.Context, Actor, int64) (Wallet, error)
 	Wallet(context.Context, int64, string) (Wallet, error)
 	Wallets(context.Context, Actor) ([]Wallet, error)
+	AccountWallets(context.Context, Actor) ([]AccountWallet, error)
 	Txns(context.Context, Actor, int64) ([]Txn, error)
 	Apply(context.Context, Change) (Wallet, error)
 	Prepare(context.Context, *Charge) error

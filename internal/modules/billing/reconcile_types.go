@@ -28,6 +28,7 @@ type Difference struct {
 	ID          int64      `json:"id"`
 	RunID       int64      `json:"run_id"`
 	TenantID    int64      `json:"-"`
+	AccountID   *int64     `json:"account_id,omitempty"`
 	AppID       string     `json:"app_id"`
 	Currency    string     `json:"currency"`
 	ServiceDate time.Time  `json:"service_date"`
@@ -59,6 +60,7 @@ type CallFact struct {
 // ControlFact compares a ledger against its balance, snapshots or purchase grant.
 type ControlFact struct {
 	AppID, Currency, Kind         string
+	AccountID                     int64
 	ReferenceID, Expected, Actual int64
 }
 
@@ -95,7 +97,8 @@ type ReconcileStore interface {
 // DailyUsage is a recomputed service-day summary, never a cash purchase allocation.
 type DailyUsage struct {
 	TenantID         int64     `json:"-"`
-	AppID            string    `json:"app_id"`
+	AccountID        int64     `json:"account_id"`
+	AppID            string    `json:"app_id,omitempty"`
 	Currency         string    `json:"currency"`
 	ServiceDate      time.Time `json:"service_date"`
 	PostingDate      time.Time `json:"posting_date"`

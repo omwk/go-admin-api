@@ -45,7 +45,7 @@ func TestBillingStatementIntegrationIssuedRetentionAndDraftProtection(t *testing
 	f.now = time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
 	billingSucceed(t, f)
 	svc, a := billingStatements(t, f), billingStatementActor(f)
-	st, err := svc.Generate(f.ctx, a, f.client.AppID, "2026-11")
+	st, err := svc.Generate(f.ctx, a, f.wallet.AccountID, "2026-11")
 	require.NoError(t, err)
 	q, cancel := f.database.WithContext(f.ctx)
 	defer cancel()

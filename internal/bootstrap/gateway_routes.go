@@ -155,6 +155,16 @@ func (s *gatewayStore) UpdateClient(ctx context.Context, a gateway.Actor, id int
 			beforeFields["status"], afterFields["status"] = before.Status, *update.Status
 			before.Status = *update.Status
 		}
+		if update.SpendLimitDailyCents != nil && before.SpendLimitDailyCents != *update.SpendLimitDailyCents {
+			changes["spend_limit_daily_cents"] = *update.SpendLimitDailyCents
+			beforeFields["spend_limit_daily_cents"], afterFields["spend_limit_daily_cents"] = before.SpendLimitDailyCents, *update.SpendLimitDailyCents
+			before.SpendLimitDailyCents = *update.SpendLimitDailyCents
+		}
+		if update.SpendLimitMonthlyCents != nil && before.SpendLimitMonthlyCents != *update.SpendLimitMonthlyCents {
+			changes["spend_limit_monthly_cents"] = *update.SpendLimitMonthlyCents
+			beforeFields["spend_limit_monthly_cents"], afterFields["spend_limit_monthly_cents"] = before.SpendLimitMonthlyCents, *update.SpendLimitMonthlyCents
+			before.SpendLimitMonthlyCents = *update.SpendLimitMonthlyCents
+		}
 		q, cancel := s.database.WithContext(tx)
 		defer cancel()
 		result := q.Table("api_client").Where("tenant_id=? AND owner_user_id=? AND id=? AND version=?", a.TenantID, a.UserID, id, version).Updates(changes)
