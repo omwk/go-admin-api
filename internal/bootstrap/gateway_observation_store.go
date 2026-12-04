@@ -14,6 +14,9 @@ func (s *gatewayStore) ObservationClient(ctx context.Context, scope gateway.Obse
 	if !scope.CrossTenant {
 		q = q.Where("c.tenant_id=?", scope.TenantID)
 	}
+	if !scope.AllClients {
+		q = q.Where("c.owner_user_id=?", scope.UserID)
+	}
 	var row gatewayClientRow
 	err := q.Take(&row).Error
 	row.Client.IPWhitelist = []string(row.Networks)
@@ -32,6 +35,9 @@ func observationQuery(q *gorm.DB, scope gateway.ObservationScope, f gateway.Call
 	q = q.Table("api_call_log l").Where("l.called_at>=? AND l.called_at<?", f.From, f.To)
 	if !scope.CrossTenant {
 		q = q.Where("l.tenant_id=?", scope.TenantID)
+	}
+	if !scope.AllClients {
+		q = q.Where("l.client_id IN (SELECT id FROM api_client WHERE tenant_id=? AND owner_user_id=?)", scope.TenantID, scope.UserID)
 	}
 	if f.ClientID > 0 {
 		q = q.Where("l.client_id=?", f.ClientID)

@@ -78,7 +78,7 @@ func (s *ObservationService) read(ctx context.Context, scope ObservationScope, v
 	if err != nil {
 		return nil, err
 	}
-	if f.ClientID > 0 {
+	if f.ClientID > 0 && scope.AllClients {
 		if _, err := s.store.ObservationClient(ctx, scope, f.ClientID); err != nil {
 			return nil, err
 		}

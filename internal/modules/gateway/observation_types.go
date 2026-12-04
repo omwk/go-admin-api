@@ -10,6 +10,7 @@ import (
 type ObservationScope struct {
 	Actor
 	CrossTenant bool
+	AllClients  bool
 }
 
 // CallFilter bounds a management query without carrying request or response data.
