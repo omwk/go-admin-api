@@ -31,18 +31,32 @@
     └ 文档：接入指引
 ```
 
-**账户 = 租户**（推荐）。理由：
+**层级：租户 → 用户 → 账户 → Key。**
 
-- 现有系统一个租户就是一家客户组织，用户、Key、审计都在租户内
-- 钱包放租户级，天然满足「一个客户多个 Key 共享余额」
-- 不需要再引入一层 account 实体与租户的映射
+```
+tenant（组织）
+└ user（成员，sys_user）
+    └ billing_account（该用户的计费账户，1:1）
+        ├ wallet（余额、冻结）
+        └ api_client（N 个 Key，各自有金额上限）
+```
 
-> 若未来出现「一个租户下多个独立付费客户」，再引入子账户；本期不做。
+- **账户不是租户**：租户是组织边界，用户是成员，账户是某个用户的付费实体
+- 一个用户的多个 Key 共享该账户余额
+- Key 上有「每日/每月消费上限（分）」，防止单个 Key 失控
+- 本期账户与用户 1:1（用户创建时自动建账户）；
+  未来可扩展「多用户共享一个账户」（如团队账户），表结构已预留
+
+> 明确不做：把钱包挂在租户上（会导致同租户不同用户的钱混池）、
+> 把钱包挂在 Key 上（多 Key 无法共享余额）。
 
 ## 2. 计费模型
 
 ```
-wallet (tenant_id 唯一)
+billing_account
+  id, tenant_id, owner_user_id UNIQUE, name, currency, status
+
+wallet (account_id 唯一)
   balance_cents, frozen_cents, currency, status
 
 wallet_txn
@@ -50,7 +64,8 @@ wallet_txn
   amount_cents, balance_after_cents, call_id, occurred_at
 
 api_client
-  + spend_limit_daily_cents   (0 = 不限)
+  + account_id                  -- 归属账户（= owner 的账户）
+  + spend_limit_daily_cents     -- 0 = 不限
   + spend_limit_monthly_cents
 ```
 
