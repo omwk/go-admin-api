@@ -228,3 +228,5 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 > 新编号从下一张卡开始使用。
 
 > 2026-12-04：FE-029、FE-030、BE-IDN-051、BE-IDN-052 已按决策删除，问题转入 docs/proposals/refactor-2026-12.md（R1–R7）。
+
+| `BE-IDN-053-observation-scope.md` | 修复 | GWY | **待实现** | 调用日志与用量按客户端归属隔离 |
