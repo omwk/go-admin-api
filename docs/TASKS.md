@@ -231,4 +231,6 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 
 | `BE-IDN-053-observation-scope.md` | 修复 | GWY | 已合并 #93 | 调用日志与用量按客户端归属隔离 |
 | `BE-IDN-054-account-wallet.md` | 重构 | BIL | 已合并 #94 | 账户钱包与 Key 消费限额 |
-| `BE-IDN-055-portal-api.md` | 新增 | PLT | **待实现**（依赖 054） | 用户前台 API：自助 Key/钱包/用量 |
+| `BE-IDN-055-portal-api.md` | 新增 | PLT | 已合并 #95 | 用户前台 API：自助 Key/钱包/用量 |
+| `BE-IDN-056-portal-meta.md` | 新增 | PLT | **待实现** | 前台元信息接口 |
+| `FE-031.md` | 新增 | PLT | **待实现**（依赖 056） | 用户前台 /portal |
