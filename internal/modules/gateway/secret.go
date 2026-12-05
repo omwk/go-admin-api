@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/oklog/ulid/v2"
 	"github.com/omwk/go-admin-api/internal/kernel/audit"
@@ -33,7 +34,19 @@ func NewService(store Store, sealer kernelcrypto.Sealer, now func() time.Time) (
 
 // Create issues an application and its first key atomically; plaintext is returned once.
 func (s *Service) Create(ctx context.Context, actor Actor, name string, owner int64, whitelist []string) (Client, IssuedSecret, error) {
-	if actor.TenantID <= 0 || actor.UserID <= 0 || owner != actor.UserID || len(strings.TrimSpace(name)) == 0 || len(name) > 200 {
+	return s.create(ctx, actor, name, owner, whitelist, false)
+}
+
+// CreateSelfService issues a key while enforcing the caller's active-key ceiling atomically.
+func (s *Service) CreateSelfService(ctx context.Context, actor Actor, name string, whitelist []string) (Client, IssuedSecret, error) {
+	if utf8.RuneCountInString(strings.TrimSpace(name)) > 100 {
+		return Client{}, IssuedSecret{}, Invalid()
+	}
+	return s.create(ctx, actor, name, actor.UserID, whitelist, true)
+}
+
+func (s *Service) create(ctx context.Context, actor Actor, name string, owner int64, whitelist []string, selfService bool) (Client, IssuedSecret, error) {
+	if actor.TenantID <= 0 || actor.UserID <= 0 || owner != actor.UserID || strings.TrimSpace(name) == "" || !selfService && len(name) > 200 {
 		return Client{}, IssuedSecret{}, Invalid()
 	}
 	whitelist, err := NormalizeIPWhitelist(whitelist)
@@ -50,6 +63,18 @@ func (s *Service) Create(ctx context.Context, actor Actor, name string, owner in
 		if !exists {
 			return ResourceUnavailable()
 		}
+		if selfService {
+			if err := s.CheckSelfServiceCapacity(tx, actor); err != nil {
+				return err
+			}
+			duplicate, err := s.store.ClientNameExists(tx, actor.TenantID, owner, client.Name)
+			if err != nil {
+				return err
+			}
+			if duplicate {
+				return errs.New(10004, 409, "Key 名称已存在")
+			}
+		}
 		if err := s.store.CreateClient(tx, &client); err != nil {
 			return err
 		}
@@ -63,6 +88,21 @@ func (s *Service) Create(ctx context.Context, actor Actor, name string, owner in
 		return Client{}, IssuedSecret{}, err
 	}
 	return client, issued, nil
+}
+
+// CheckSelfServiceCapacity locks the owner until its caller's transaction ends.
+func (s *Service) CheckSelfServiceCapacity(ctx context.Context, actor Actor) error {
+	if err := s.store.LockOwnerForClientLimit(ctx, actor.TenantID, actor.UserID); err != nil {
+		return err
+	}
+	count, err := s.store.ActiveClientCount(ctx, actor.TenantID, actor.UserID)
+	if err != nil {
+		return err
+	}
+	if count >= 10 {
+		return errs.New(10004, 409, "active Key 数量已达上限")
+	}
+	return nil
 }
 
 // Rotate caps live keys at two and can only shorten the old key's expiration.

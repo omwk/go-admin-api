@@ -51,14 +51,17 @@ GET  /portal/keys
      spend_limit_daily_cents, spend_limit_monthly_cents,
      month_spent_cents, last_used_at, created_at }]
 
+GET /portal/keys/{id}
+→ 本人 Key 的同一份元数据
+
 POST /portal/keys { name, ip_whitelist? }
-→ 201 { client:{...}, key:{ secret, prefix } }   -- 明文仅一次
+→ 201 { client:{...}, key:{ id, secret, prefix } }   -- 明文仅一次
 
 PATCH /portal/keys/{id} { status?, spend_limit_daily_cents?, spend_limit_monthly_cents? }
 → 200 client
 
 POST /portal/keys/{id}/secrets
-→ 201 { secret, prefix }    -- 轮换，明文仅一次
+→ 201 { id, secret, prefix }    -- 轮换，明文仅一次
 
 POST /portal/keys/{id}/secrets/{sid}/revoke
 → 204
@@ -72,6 +75,7 @@ POST /portal/keys/{id}/secrets/{sid}/revoke
 - 限额：`0` 表示不限；不能为负
 - 状态只允许 `active` / `suspended`
 - 明文密钥不落日志；响应 `Cache-Control: no-store`
+- 签发响应中的密钥 `id` 用于吊销路径的 `sid`。同一幂等键重试签发返回 `{ delivered: true }`。
 
 ### 1.3 我的用量
 

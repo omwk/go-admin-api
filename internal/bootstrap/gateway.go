@@ -15,6 +15,7 @@ import (
 	"github.com/omwk/go-admin-api/internal/modules/gateway"
 	"github.com/omwk/go-admin-api/internal/modules/identity"
 	"github.com/omwk/go-admin-api/internal/modules/integration"
+	"github.com/omwk/go-admin-api/internal/modules/portal"
 )
 
 func registerTradeAndGatewayRoutes(router *gin.Engine, auth *identity.AuthService, profiles *identity.ProfileService, database *db.DB, shared *cache.Cache, cfg *config.Config) error {
@@ -58,6 +59,13 @@ func registerGatewayRoutes(router *gin.Engine, auth *identity.AuthService, profi
 	}
 	money, err := billing.NewService(&billingStore{database: database}, time.Now)
 	if err != nil {
+		return err
+	}
+	portalService, err := portal.NewService(&portalStore{database: database}, money, lifecycle, store, observations)
+	if err != nil {
+		return err
+	}
+	if err := portal.RegisterRoutes(router, auth, portalService, newIdempotencyStore(database)); err != nil {
 		return err
 	}
 	reports, err := newBillingReconciler(database, time.Now)

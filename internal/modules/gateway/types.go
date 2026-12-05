@@ -71,6 +71,9 @@ type Store interface {
 	AuthStore
 	Transaction(context.Context, func(context.Context) error) error
 	OwnerExists(context.Context, int64, int64) (bool, error)
+	LockOwnerForClientLimit(context.Context, int64, int64) error
+	ActiveClientCount(context.Context, int64, int64) (int64, error)
+	ClientNameExists(context.Context, int64, int64, string) (bool, error)
 	CreateClient(context.Context, *Client) error
 	LockClient(context.Context, int64, int64) (Client, error)
 	ListSecrets(context.Context, Actor, int64) ([]SecretInfo, error)

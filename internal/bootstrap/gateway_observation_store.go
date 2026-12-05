@@ -48,6 +48,9 @@ func observationQuery(q *gorm.DB, scope gateway.ObservationScope, f gateway.Call
 	if f.TraceID != "" {
 		q = q.Where("l.trace_id=?", f.TraceID)
 	}
+	if f.CompletedOnly {
+		q = q.Where("l.finished_at IS NOT NULL")
+	}
 	if f.Status == "success" {
 		q = q.Where("l.status_code>=200 AND l.status_code<300")
 	} else if f.Status == "failed" {
@@ -82,12 +85,19 @@ func (s *gatewayStore) SummarizeCalls(ctx context.Context, scope gateway.Observa
 	defer cancel()
 	groups := map[string]string{"client": "l.client_id::text", "route": "l.route_id::text", "day": "to_char(l.called_at AT TIME ZONE 'UTC','YYYY-MM-DD')"}
 	group, ok := groups[f.GroupBy]
-	if !ok {
+	if f.GroupBy != "" && !ok {
 		return gateway.CallSummary{}, gateway.Invalid()
 	}
 	out := gateway.CallSummary{Items: []gateway.CallSummaryItem{}}
-	columns := group + " AS key,count(*) AS calls,count(*) FILTER (WHERE l.status_code>=200 AND l.status_code<300)::double precision/count(*) AS success_rate,percentile_cont(0.95) WITHIN GROUP (ORDER BY l.latency_ms) AS p95_latency_ms,coalesce(sum(l.cost_cents),0) AS cost_cents,'CNY' AS currency"
-	err := observationQuery(q, scope, f).Where("l.finished_at IS NOT NULL").Select(columns).Group(group).Order("key").Scan(&out.Items).Error
+	columns := "count(*) AS calls,coalesce(count(*) FILTER (WHERE l.status_code>=200 AND l.status_code<300)::double precision/nullif(count(*),0),0) AS success_rate,coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY l.latency_ms),0) AS p95_latency_ms,coalesce(sum(l.cost_cents),0) AS cost_cents,'CNY' AS currency"
+	if group != "" {
+		columns = group + " AS key," + columns
+	}
+	query := observationQuery(q, scope, f).Where("l.finished_at IS NOT NULL").Select(columns)
+	if group != "" {
+		query = query.Group(group).Order("key")
+	}
+	err := query.Scan(&out.Items).Error
 	for _, item := range out.Items {
 		out.TotalCalls += item.Calls
 	}
