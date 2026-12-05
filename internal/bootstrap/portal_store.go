@@ -57,15 +57,50 @@ func (s *portalStore) WalletTxns(ctx context.Context, actor portal.Actor, page, 
 	return out, err
 }
 
-func (s *portalStore) ListKeys(ctx context.Context, actor portal.Actor, now time.Time) ([]portal.Key, error) {
+func (s *portalStore) ListKeys(ctx context.Context, actor portal.Actor, now time.Time) ([]portal.ListedKey, error) {
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
-	out := []portal.Key{}
-	err := portalKeysQuery(q, actor, now).Order("c.id DESC").Find(&out).Error
-	for index := range out {
-		normalizePortalKeyTimes(&out[index])
+	out := []portal.ListedKey{}
+	if err := portalKeysQuery(q, actor, now).Order("c.id DESC").Find(&out).Error; err != nil {
+		return nil, gatewayDBError(err)
 	}
-	return out, gatewayDBError(err)
+	if len(out) == 0 {
+		return out, nil
+	}
+	if err := loadPortalKeySecrets(q, actor, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func loadPortalKeySecrets(q *gorm.DB, actor portal.Actor, keys []portal.ListedKey) error {
+	byID := make(map[int64]*portal.ListedKey, len(keys))
+	for i := range keys {
+		key := &keys[i]
+		normalizePortalKeyTimes(&key.Key)
+		key.Secrets = []portal.KeySecret{}
+		byID[key.ID] = key
+	}
+	var rows []struct {
+		ClientID int64
+		portal.KeySecret
+	}
+	err := q.Table("api_client_secret s").Select("s.client_id,s.id,s.secret_prefix AS prefix,s.status,s.expires_at,s.last_used_at").
+		Joins("JOIN api_client c ON c.tenant_id=s.tenant_id AND c.id=s.client_id").
+		Where("c.tenant_id=? AND c.owner_user_id=?", actor.TenantID, actor.UserID).
+		Order("s.client_id,(s.status='active') DESC,s.created_at DESC,s.id DESC").Find(&rows).Error
+	if err != nil {
+		return gatewayDBError(err)
+	}
+	for _, row := range rows {
+		if key := byID[row.ClientID]; key != nil {
+			secret := row.KeySecret
+			secret.ExpiresAt = portalTimeUTC(secret.ExpiresAt)
+			secret.LastUsedAt = portalTimeUTC(secret.LastUsedAt)
+			key.Secrets = append(key.Secrets, secret)
+		}
+	}
+	return nil
 }
 
 func (s *portalStore) Key(ctx context.Context, actor portal.Actor, id int64, now time.Time) (portal.Key, error) {
@@ -79,10 +114,15 @@ func (s *portalStore) Key(ctx context.Context, actor portal.Actor, id int64, now
 
 func normalizePortalKeyTimes(key *portal.Key) {
 	key.CreatedAt = key.CreatedAt.UTC()
-	if key.LastUsedAt != nil {
-		at := key.LastUsedAt.UTC()
-		key.LastUsedAt = &at
+	key.LastUsedAt = portalTimeUTC(key.LastUsedAt)
+}
+
+func portalTimeUTC(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
 	}
+	at := value.UTC()
+	return &at
 }
 
 func portalKeysQuery(q *gorm.DB, actor portal.Actor, now time.Time) *gorm.DB {

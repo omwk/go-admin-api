@@ -80,7 +80,10 @@ paths:
       operationId: listPortalKeys
       responses:
         '200':
-          description: Owner's keys without secret material.
+          description: Owner's keys and metadata for their secret history.
+          headers: &noStore
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
           content:
             application/json:
               schema:
@@ -90,7 +93,7 @@ paths:
                     properties:
                       data:
                         type: array
-                        items: { $ref: '#/components/schemas/Key' }
+                        items: { $ref: '#/components/schemas/ListedKey' }
         '401': { $ref: '#/components/responses/Error' }
     post:
       operationId: createPortalKey
@@ -112,9 +115,7 @@ paths:
       responses:
         '201':
           description: Created key and one-time secret, or delivery receipt on idempotent replay.
-          headers: &noStore
-            Cache-Control:
-              schema: { type: string, enum: [no-store] }
+          headers: *noStore
           content:
             application/json:
               schema:
@@ -347,12 +348,40 @@ components:
         id: *int64
         app_id: { type: string }
         name: { type: string }
-        status: { type: string, enum: [active, suspended] }
+        status: &keyStatus { type: string, enum: [active, suspended] }
         spend_limit_daily_cents: *int64
         spend_limit_monthly_cents: *int64
         month_spent_cents: *int64
-        last_used_at: { type: string, format: date-time, nullable: true }
+        last_used_at: &nullableTimestamp { type: string, format: date-time, nullable: true }
         created_at: *timestamp
+    ListedKey:
+      type: object
+      additionalProperties: false
+      required: [id, app_id, name, status, spend_limit_daily_cents, spend_limit_monthly_cents, month_spent_cents, last_used_at, created_at, secrets]
+      properties:
+        id: *int64
+        app_id: { type: string }
+        name: { type: string }
+        status: *keyStatus
+        spend_limit_daily_cents: *int64
+        spend_limit_monthly_cents: *int64
+        month_spent_cents: *int64
+        last_used_at: *nullableTimestamp
+        created_at: *timestamp
+        secrets:
+          type: array
+          description: Active secrets first, then newest creation time first within each group.
+          items: { $ref: '#/components/schemas/KeySecret' }
+    KeySecret:
+      type: object
+      additionalProperties: false
+      required: [id, prefix, status, expires_at, last_used_at]
+      properties:
+        id: { type: integer, format: int64, description: Secret identifier for revocation. }
+        prefix: { type: string }
+        status: { type: string, enum: [active, expired, revoked] }
+        expires_at: *nullableTimestamp
+        last_used_at: *nullableTimestamp
     IssuedSecret:
       type: object
       additionalProperties: false

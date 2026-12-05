@@ -54,6 +54,21 @@ type Key struct {
 	CreatedAt              time.Time  `json:"created_at"`
 }
 
+// ListedKey contains an application's metadata and its secret history.
+type ListedKey struct {
+	Key
+	Secrets []KeySecret `json:"secrets" gorm:"-"`
+}
+
+// KeySecret contains the owner-visible metadata needed to identify a secret.
+type KeySecret struct {
+	ID         int64      `json:"id"`
+	Prefix     string     `json:"prefix"`
+	Status     string     `json:"status"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+}
+
 // IssuedKey contains the plaintext returned at issuance and the ID used for revocation.
 type IssuedKey struct {
 	ID     int64  `json:"id"`
@@ -101,7 +116,7 @@ type Store interface {
 	Transaction(context.Context, func(context.Context) error) error
 	Account(context.Context, Actor, billing.Wallet) (Account, error)
 	WalletTxns(context.Context, Actor, int, int) (TxnPage, error)
-	ListKeys(context.Context, Actor, time.Time) ([]Key, error)
+	ListKeys(context.Context, Actor, time.Time) ([]ListedKey, error)
 	Key(context.Context, Actor, int64, time.Time) (Key, error)
 }
 

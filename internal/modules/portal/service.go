@@ -61,8 +61,8 @@ func (s *Service) Redeem(ctx context.Context, actor Actor, code string) (billing
 	return out, err
 }
 
-// Keys lists application metadata for the authenticated owner.
-func (s *Service) Keys(ctx context.Context, actor Actor) ([]Key, error) {
+// Keys lists application and secret metadata for the authenticated owner.
+func (s *Service) Keys(ctx context.Context, actor Actor) ([]ListedKey, error) {
 	return s.store.ListKeys(ctx, actor, time.Now().UTC())
 }
 
