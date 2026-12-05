@@ -29,7 +29,7 @@ func TestGatewayPortalAPIIntegrationOwnerScopeAndSecretDelivery(t *testing.T) {
 	require.NoError(t, err)
 	service, err := portal.NewService(&portalStore{database: f.database}, money, f.life, f.gate, observations)
 	require.NoError(t, err)
-	require.NoError(t, portal.RegisterRoutes(f.router, f.identityFixture.service, service, newIdempotencyStore(f.database)))
+	require.NoError(t, portal.RegisterRoutes(f.router, f.identityFixture.service, service, newIdempotencyStore(f.database), ""))
 
 	owner := createObservationUser(t, f, 1, "portal-owner", false, f.user.DepartmentID)
 	peer := createObservationUser(t, f, 1, "portal-peer", false, f.user.DepartmentID)

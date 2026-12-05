@@ -28,7 +28,7 @@ func TestGatewayPortalOpenAPIContract(t *testing.T) {
 	paths := doc["paths"].(contractMap)
 	require.NotEmpty(t, doc["security"])
 	router := gin.New()
-	require.NoError(t, portal.RegisterRoutes(router, &identity.AuthService{}, &portal.Service{}, newIdempotencyStore(nil)))
+	require.NoError(t, portal.RegisterRoutes(router, &identity.AuthService{}, &portal.Service{}, newIdempotencyStore(nil), ""))
 	params := strings.NewReplacer(":id", "{id}", ":sid", "{sid}")
 	actual := make(map[string]bool)
 	for _, route := range router.Routes() {

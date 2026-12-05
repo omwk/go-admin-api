@@ -6,6 +6,19 @@ info:
 security:
   - bearerAuth: []
 paths:
+  /api/v1/portal/meta:
+    get:
+      operationId: getPortalMeta
+      responses:
+        '200':
+          description: Public gateway base URL and signature version.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/Meta' } } }
+        '401': { $ref: '#/components/responses/Error' }
   /api/v1/portal/account:
     get:
       operationId: getPortalAccount
@@ -274,6 +287,13 @@ components:
         message: { type: string, example: ok }
         trace_id: { type: string }
         request_id: { type: string }
+    Meta:
+      type: object
+      additionalProperties: false
+      required: [public_base_url, signature_version]
+      properties:
+        public_base_url: { type: string }
+        signature_version: { type: string, enum: ['2'] }
     Account:
       type: object
       additionalProperties: false

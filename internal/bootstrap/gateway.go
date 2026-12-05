@@ -65,7 +65,7 @@ func registerGatewayRoutes(router *gin.Engine, auth *identity.AuthService, profi
 	if err != nil {
 		return err
 	}
-	if err := portal.RegisterRoutes(router, auth, portalService, newIdempotencyStore(database)); err != nil {
+	if err := portal.RegisterRoutes(router, auth, portalService, newIdempotencyStore(database), info.PublicBaseURL); err != nil {
 		return err
 	}
 	reports, err := newBillingReconciler(database, time.Now)

@@ -18,17 +18,19 @@ import (
 const maxBodyBytes = 64 << 10
 
 type handler struct {
-	service  *Service
-	requests idem.Store
+	service       *Service
+	requests      idem.Store
+	publicBaseURL string
 }
 
 // RegisterRoutes exposes portal operations to authenticated users without RBAC permissions.
-func RegisterRoutes(router *gin.Engine, auth *identity.AuthService, service *Service, requests idem.Store) error {
+func RegisterRoutes(router *gin.Engine, auth *identity.AuthService, service *Service, requests idem.Store, publicBaseURL string) error {
 	if router == nil || auth == nil || service == nil || requests == nil {
 		return errors.New("portal route dependencies are required")
 	}
-	h := &handler{service: service, requests: requests}
+	h := &handler{service: service, requests: requests, publicBaseURL: publicBaseURL}
 	group := router.Group("/api/v1/portal", identity.JWTAuth(auth))
+	group.GET("/meta", h.meta)
 	group.Use(func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		if c.FullPath() == "/api/v1/portal/account" {
@@ -53,6 +55,14 @@ func RegisterRoutes(router *gin.Engine, auth *identity.AuthService, service *Ser
 	group.GET("/usage", h.usage)
 	group.GET("/usage/summary", h.usageSummary)
 	return nil
+}
+
+func (h *handler) meta(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	httpx.OK(c, struct {
+		PublicBaseURL    string `json:"public_base_url"`
+		SignatureVersion string `json:"signature_version"`
+	}{PublicBaseURL: h.publicBaseURL, SignatureVersion: "2"})
 }
 
 func (h *handler) account(c *gin.Context) {
