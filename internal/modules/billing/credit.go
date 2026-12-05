@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/oklog/ulid/v2"
+	"github.com/omwk/go-admin-api/internal/kernel/errs"
 )
 
 // Open creates a zero-balance wallet for an application owned by the actor.
@@ -39,6 +40,18 @@ func (s *Service) OpenAccount(ctx context.Context, a Actor, ownerID int64) (Wall
 		return err
 	})
 	return out, err
+}
+
+// EnsureOwnerWallet reads the caller's wallet and creates it on first access.
+func (s *Service) EnsureOwnerWallet(ctx context.Context, actor Actor) (Wallet, error) {
+	if actor.TenantID <= 0 || actor.UserID <= 0 {
+		return Wallet{}, Invalid()
+	}
+	wallet, err := s.store.AccountWalletForOwner(ctx, actor)
+	if err == nil || errs.From(err).Code != 90101 {
+		return wallet, err
+	}
+	return s.OpenAccount(ctx, actor, actor.UserID)
 }
 
 // Wallets lists only the actor's application wallets.
@@ -121,22 +134,47 @@ func (s *Service) ListCodes(ctx context.Context, a Actor, status string, page, s
 
 // Redeem atomically consumes a valid credential, adds funds, and appends its ledger entry.
 func (s *Service) Redeem(ctx context.Context, tenant int64, app, text string) (Balance, error) {
+	return s.redeem(ctx, Actor{TenantID: tenant}, app, text, func(tx context.Context) (Wallet, error) {
+		return s.store.Wallet(tx, tenant, app)
+	})
+}
+
+// RedeemAccount credits the authenticated owner's shared account wallet without requiring a Key.
+func (s *Service) RedeemAccount(ctx context.Context, actor Actor, text string) (Balance, error) {
+	if actor.TenantID <= 0 || actor.UserID <= 0 {
+		return Balance{}, Invalid()
+	}
+	// The legacy redemption attribution column requires a nonempty value for used codes.
+	marker := "portal:" + strconv.FormatInt(actor.UserID, 10)
+	return s.redeem(ctx, actor, marker, text, func(tx context.Context) (Wallet, error) {
+		return s.OpenAccount(tx, actor, actor.UserID)
+	})
+}
+
+func (s *Service) redeem(ctx context.Context, actor Actor, attribution, text string, wallet func(context.Context) (Wallet, error)) (Balance, error) {
 	if len(text) != 43 {
 		return Balance{}, InvalidCode()
 	}
 	var out Wallet
 	err := s.store.Transaction(ctx, func(tx context.Context) error {
-		c, err := s.store.UseCode(tx, tenant, app, codeHash(text), s.now().UTC())
+		now := s.now().UTC()
+		code, err := s.store.UseCode(tx, actor.TenantID, attribution, codeHash(text), now)
 		if err != nil {
 			return err
 		}
-		w, err := s.store.Wallet(tx, tenant, app)
+		w, err := wallet(tx)
 		if err != nil {
 			return err
 		}
-		out, err = s.store.Apply(tx, Change{Txn: Txn{TenantID: tenant, WalletID: w.ID, Type: "topup", AmountCents: c.AmountCents, BalanceDeltaCents: c.AmountCents,
-			IdempotencyKey: "billing:code:" + strconv.FormatInt(c.ID, 10), RequestHash: fingerprint(tenant, app, c.ID), OccurredAt: s.now().UTC()}, Currency: c.Currency, RequireActive: true})
-		return err
+		out, err = s.store.Apply(tx, Change{Txn: Txn{TenantID: actor.TenantID, WalletID: w.ID, Type: "topup", AmountCents: code.AmountCents,
+			BalanceDeltaCents: code.AmountCents, IdempotencyKey: "billing:code:" + strconv.FormatInt(code.ID, 10),
+			RequestHash: fingerprint(actor.TenantID, attribution, code.ID), OccurredAt: now, ActorID: actor.UserID}, Currency: code.Currency, RequireActive: true})
+		if err != nil || actor.UserID == 0 {
+			return err
+		}
+		before := out
+		before.BalanceCents = out.BalanceCents - code.AmountCents
+		return s.store.AuditCredit(tx, actor, before, out, "billing.wallet.topup")
 	})
 	return out.View(), err
 }

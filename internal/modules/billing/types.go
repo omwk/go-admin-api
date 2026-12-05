@@ -138,6 +138,7 @@ type Store interface {
 	Wallet(context.Context, int64, string) (Wallet, error)
 	Wallets(context.Context, Actor) ([]Wallet, error)
 	AccountWallets(context.Context, Actor) ([]AccountWallet, error)
+	AccountWalletForOwner(context.Context, Actor) (Wallet, error)
 	Txns(context.Context, Actor, int64) ([]Txn, error)
 	Apply(context.Context, Change) (Wallet, error)
 	Prepare(context.Context, *Charge) error

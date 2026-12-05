@@ -20,6 +20,7 @@ type CallFilter struct {
 	From, To          time.Time
 	Page, PageSize    int
 	GroupBy           string
+	CompletedOnly     bool
 }
 
 // CallInfo is an explicit body-free management log projection.

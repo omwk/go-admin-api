@@ -43,6 +43,34 @@ func (s *gatewayStore) OwnerExists(ctx context.Context, tenant, owner int64) (bo
 	return count == 1, gatewayDBError(err)
 }
 
+func (s *gatewayStore) LockOwnerForClientLimit(ctx context.Context, tenant, owner int64) error {
+	if !db.InTransaction(ctx) {
+		return gateway.Unavailable()
+	}
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	var user struct{ ID int64 }
+	err := q.Table("sys_user").Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("tenant_id=? AND id=? AND status='active' AND deleted_at IS NULL", tenant, owner).Take(&user).Error
+	return gatewayDBError(err)
+}
+
+func (s *gatewayStore) ActiveClientCount(ctx context.Context, tenant, owner int64) (int64, error) {
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	var count int64
+	err := q.Table("api_client").Where("tenant_id=? AND owner_user_id=? AND status='active'", tenant, owner).Count(&count).Error
+	return count, gatewayDBError(err)
+}
+
+func (s *gatewayStore) ClientNameExists(ctx context.Context, tenant, owner int64, name string) (bool, error) {
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	var count int64
+	err := q.Table("api_client").Where("tenant_id=? AND owner_user_id=? AND name=?", tenant, owner, name).Count(&count).Error
+	return count > 0, gatewayDBError(err)
+}
+
 func (s *gatewayStore) CreateClient(ctx context.Context, client *gateway.Client) error {
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()

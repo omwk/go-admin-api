@@ -1,0 +1,398 @@
+openapi: 3.0.3
+info:
+  title: Portal API
+  version: 1.0.0
+  description: Authenticated self-service APIs for an account's wallet, keys and usage.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/portal/account:
+    get:
+      operationId: getPortalAccount
+      responses:
+        '200':
+          description: Account, wallet balance and current-month spending.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/Account' } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/wallet/txns:
+    get:
+      operationId: listPortalWalletTransactions
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Owner's wallet transaction page.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/WalletPage' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/redeem:
+    post:
+      operationId: redeemPortalCode
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, minLength: 43, maxLength: 43, writeOnly: true }
+      responses:
+        '200':
+          description: Updated wallet balance in cents.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/Balance' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/keys:
+    get:
+      operationId: listPortalKeys
+      responses:
+        '200':
+          description: Owner's keys without secret material.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Key' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createPortalKey
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                ip_whitelist:
+                  type: array
+                  maxItems: 100
+                  items: { type: string }
+      responses:
+        '201':
+          description: Created key and one-time secret, or delivery receipt on idempotent replay.
+          headers: &noStore
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data:
+                        oneOf:
+                          - { $ref: '#/components/schemas/CreatedKey' }
+                          - { $ref: '#/components/schemas/DeliveryReceipt' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/keys/{id}:
+    get:
+      operationId: getPortalKey
+      parameters:
+        - { $ref: '#/components/parameters/KeyID' }
+      responses:
+        '200': &keyResponse
+          description: Owner key metadata without secret material.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/Key' } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updatePortalKey
+      parameters:
+        - { $ref: '#/components/parameters/KeyID' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                status: { type: string, enum: [active, suspended] }
+                spend_limit_daily_cents: { type: integer, format: int64, minimum: 0 }
+                spend_limit_monthly_cents: { type: integer, format: int64, minimum: 0 }
+      responses:
+        '200': *keyResponse
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/keys/{id}/secrets:
+    post:
+      operationId: rotatePortalKey
+      parameters:
+        - { $ref: '#/components/parameters/KeyID' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      responses:
+        '201':
+          description: New secret returned once, or delivery receipt on idempotent replay.
+          headers: *noStore
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data:
+                        oneOf:
+                          - { $ref: '#/components/schemas/IssuedSecret' }
+                          - { $ref: '#/components/schemas/DeliveryReceipt' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/keys/{id}/secrets/{sid}/revoke:
+    post:
+      operationId: revokePortalKeySecret
+      parameters:
+        - { $ref: '#/components/parameters/KeyID' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - name: sid
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '204': { description: Secret revoked }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/usage:
+    get:
+      operationId: listPortalUsage
+      parameters:
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Owner-scoped page of completed calls without request or response bodies.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/UsagePage' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/usage/summary:
+    get:
+      operationId: getPortalUsageSummary
+      parameters:
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+      responses:
+        '200':
+          description: Summary of the owner's completed calls.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/UsageSummary' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      schema: { type: string, maxLength: 255 }
+    KeyID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    From:
+      name: from
+      in: query
+      description: Inclusive RFC3339 UTC start, defaulting to seven days before the end. Maximum window 30 days.
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      description: RFC3339 UTC exclusive end, defaulting to now.
+      schema: { type: string, format: date-time }
+  schemas:
+    Envelope:
+      type: object
+      required: [code, message, data, trace_id]
+      properties:
+        code: { type: integer, example: 0 }
+        message: { type: string, example: ok }
+        trace_id: { type: string }
+        request_id: { type: string }
+    Account:
+      type: object
+      additionalProperties: false
+      required: [account_id, name, currency, status, balance_cents, frozen_cents, month_spent_cents, key_count]
+      properties:
+        account_id: &int64 { type: integer, format: int64 }
+        name: { type: string }
+        currency: { type: string, example: CNY }
+        status: { type: string, enum: [active, frozen] }
+        balance_cents: *int64
+        frozen_cents: *int64
+        month_spent_cents: *int64
+        key_count: *int64
+    Balance:
+      type: object
+      additionalProperties: false
+      required: [balance_cents]
+      properties:
+        balance_cents: *int64
+    WalletTxn:
+      type: object
+      additionalProperties: false
+      required: [type, amount_cents, balance_after_cents, call_id, occurred_at, app_id]
+      properties:
+        type: { type: string }
+        amount_cents: *int64
+        balance_after_cents: *int64
+        call_id: { type: string }
+        occurred_at: &timestamp { type: string, format: date-time }
+        app_id: { type: string }
+    Page:
+      type: object
+      required: [total, page, page_size, list]
+      properties:
+        total: *int64
+        page: { type: integer }
+        page_size: { type: integer }
+    WalletPage:
+      allOf:
+        - { $ref: '#/components/schemas/Page' }
+        - type: object
+          properties:
+            list:
+              type: array
+              items: { $ref: '#/components/schemas/WalletTxn' }
+    Key:
+      type: object
+      additionalProperties: false
+      required: [id, app_id, name, status, spend_limit_daily_cents, spend_limit_monthly_cents, month_spent_cents, last_used_at, created_at]
+      properties:
+        id: *int64
+        app_id: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [active, suspended] }
+        spend_limit_daily_cents: *int64
+        spend_limit_monthly_cents: *int64
+        month_spent_cents: *int64
+        last_used_at: { type: string, format: date-time, nullable: true }
+        created_at: *timestamp
+    IssuedSecret:
+      type: object
+      additionalProperties: false
+      required: [id, secret, prefix]
+      properties:
+        id: { type: integer, format: int64, description: Secret identifier for revocation. }
+        secret: { type: string }
+        prefix: { type: string }
+    DeliveryReceipt:
+      type: object
+      additionalProperties: false
+      required: [delivered]
+      properties:
+        delivered: { type: boolean, enum: [true] }
+    CreatedKey:
+      type: object
+      required: [client, key]
+      properties:
+        client: { $ref: '#/components/schemas/Key' }
+        key: { $ref: '#/components/schemas/IssuedSecret' }
+    Usage:
+      type: object
+      additionalProperties: false
+      required: [id, route_code, method, path, status_code, latency_ms, cost_cents, called_at, trace_id]
+      properties:
+        id: *int64
+        route_code: { type: string }
+        method: { type: string }
+        path: { type: string }
+        status_code: { type: integer }
+        latency_ms: *int64
+        cost_cents: *int64
+        called_at: *timestamp
+        trace_id: { type: string }
+    UsagePage:
+      allOf:
+        - { $ref: '#/components/schemas/Page' }
+        - type: object
+          properties:
+            list:
+              type: array
+              items: { $ref: '#/components/schemas/Usage' }
+    UsageSummary:
+      type: object
+      additionalProperties: false
+      required: [total_calls, success_rate, p95_latency_ms, cost_cents]
+      properties:
+        total_calls: *int64
+        success_rate: { type: number, format: double, minimum: 0, maximum: 1 }
+        p95_latency_ms: { type: number, format: double, minimum: 0 }
+        cost_cents: *int64
+  responses:
+    Error:
+      description: Application error response.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message, trace_id]
+            properties:
+              code: { type: integer }
+              message: { type: string }
+              trace_id: { type: string }

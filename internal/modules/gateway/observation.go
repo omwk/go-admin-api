@@ -25,6 +25,10 @@ func NewObservationService(store ObservationStore, now func() time.Time, platfor
 }
 
 func (s *ObservationService) filter(values url.Values, summary bool) (CallFilter, error) {
+	return s.filterWindow(values, summary, 24*time.Hour)
+}
+
+func (s *ObservationService) filterWindow(values url.Values, summary bool, window time.Duration) (CallFilter, error) {
 	f := CallFilter{To: s.now().UTC(), Page: 1, PageSize: 20, Status: values.Get("status"), TraceID: values.Get("trace_id"), GroupBy: values.Get("group_by")}
 	for _, items := range values {
 		if len(items) != 1 {
@@ -38,7 +42,7 @@ func (s *ObservationService) filter(values url.Values, summary bool) (CallFilter
 		}
 		f.To = parsed.UTC()
 	}
-	f.From = f.To.Add(-24 * time.Hour)
+	f.From = f.To.Add(-window)
 	if raw := values.Get("from"); raw != "" {
 		parsed, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil {
@@ -87,4 +91,26 @@ func (s *ObservationService) read(ctx context.Context, scope ObservationScope, v
 		return s.store.SummarizeCalls(ctx, scope, f)
 	}
 	return s.store.ListCalls(ctx, scope, f)
+}
+
+// PortalCalls reads only the authenticated user's clients and applies the portal time window.
+func (s *ObservationService) PortalCalls(ctx context.Context, actor Actor, values url.Values) (CallPage, error) {
+	f, err := s.filterWindow(values, false, 7*24*time.Hour)
+	if err != nil {
+		return CallPage{}, err
+	}
+	f.CompletedOnly = true
+	return s.store.ListCalls(ctx, ObservationScope{Actor: actor}, f)
+}
+
+// PortalSummary aggregates only the authenticated user's clients across the requested window.
+func (s *ObservationService) PortalSummary(ctx context.Context, actor Actor, values url.Values) (CallSummary, error) {
+	if values.Get("group_by") != "" {
+		return CallSummary{}, Invalid()
+	}
+	f, err := s.filterWindow(values, false, 7*24*time.Hour)
+	if err != nil {
+		return CallSummary{}, err
+	}
+	return s.store.SummarizeCalls(ctx, ObservationScope{Actor: actor}, f)
 }

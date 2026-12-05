@@ -86,6 +86,14 @@ func (s *billingStore) OwnedWallet(ctx context.Context, a billing.Actor, id int6
 	return out, billingDBError(err)
 }
 
+func (s *billingStore) AccountWalletForOwner(ctx context.Context, a billing.Actor) (billing.Wallet, error) {
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	var out billing.Wallet
+	err := ownedWalletQuery(q, a).Select(billingWalletColumns).Where("w.currency=?", billing.Currency).Take(&out).Error
+	return out, billingDBError(err)
+}
+
 func ownedWalletQuery(q *gorm.DB, a billing.Actor) *gorm.DB {
 	return q.Table("wallet w").Joins("JOIN billing_account a ON a.tenant_id=w.tenant_id AND a.id=w.account_id").Where("w.tenant_id=? AND a.owner_user_id=?", a.TenantID, a.UserID)
 }
