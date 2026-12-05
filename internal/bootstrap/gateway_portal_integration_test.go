@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omwk/go-admin-api/internal/kernel/crypto"
 	"github.com/omwk/go-admin-api/internal/modules/billing"
 	"github.com/omwk/go-admin-api/internal/modules/gateway"
 	"github.com/omwk/go-admin-api/internal/modules/identity/model"
@@ -39,7 +40,9 @@ func TestGatewayPortalAPIIntegrationOwnerScopeAndSecretDelivery(t *testing.T) {
 	client := assertPortalKeyLifecycle(t, f)
 	foreignClient, foreignKey := createPortalPeerKey(t, f, peer)
 	assertPortalUsage(t, f, owner, peer, client, foreignClient)
-	assertPortalForeignKeyAccess(t, f, client, foreignClient, foreignKey)
+	f.bearer = observationLogin(t, f, owner.TenantID, owner.Username)
+	assertPortalForeignKeyAccess(t, f, foreignClient, foreignKey)
+	assertPortalHistoricalSecretRevocation(t, f, owner, client)
 	assertPortalKeyLimit(t, f, client.Client.ID)
 	assertPortalNoRoleAccess(t, f, owner.ID, owner.TenantID)
 }
@@ -81,6 +84,12 @@ func assertPortalKeyLifecycle(t *testing.T, f *gatewayHTTPFixture) portalIssued 
 	require.NotEmpty(t, createdData.Key.Secret)
 	require.NotEmpty(t, createdData.Key.Prefix)
 	t.Logf("#2 POST keys HTTP %d data={client:{id:%d,app_id:%q},key:{id:%d,secret:[redacted],prefix:[redacted]}} Cache-Control=no-store", createResponse.Code, createdData.Client.ID, createdData.Client.AppID, createdData.Key.ID)
+	// BE-IDN-057: listing a newly created Key exposes one active secret ID.
+	initialList, initialData := portalRequest(t, f, http.MethodGet, "/api/v1/portal/keys", nil)
+	require.Equal(t, http.StatusOK, initialList.Code)
+	initial := listedPortalSecrets(t, initialData["data"], createdData.Client.ID)
+	require.Equal(t, []portalListedSecret{{ID: createdData.Key.ID, Prefix: createdData.Key.Prefix, Status: "active"}}, initial)
+	t.Log("BE-IDN-057 #1: list contains one active secret with the issued ID and prefix")
 	replay, receipt := portalRequest(t, f, http.MethodPost, "/api/v1/portal/keys", create, "create-key")
 	require.Equal(t, http.StatusCreated, replay.Code)
 	require.JSONEq(t, `{"delivered":true}`, string(receipt["data"]))
@@ -104,6 +113,7 @@ func assertPortalKeyLifecycle(t *testing.T, f *gatewayHTTPFixture) portalIssued 
 	require.Equal(t, http.StatusCreated, rotationResponse.Code)
 	require.Equal(t, "no-store", rotationResponse.Header().Get("Cache-Control"))
 	var rotatedData struct {
+		ID     int64  `json:"id"`
 		Secret string `json:"secret"`
 		Prefix string `json:"prefix"`
 	}
@@ -117,7 +127,18 @@ func assertPortalKeyLifecycle(t *testing.T, f *gatewayHTTPFixture) portalIssued 
 	require.False(t, bytes.Contains(listed["data"], []byte(createdData.Key.Secret)), "list leaked first secret")
 	require.False(t, bytes.Contains(listed["data"], []byte(rotatedData.Secret)), "list leaked rotated secret")
 	require.False(t, bytes.Contains(listed["data"], []byte(`"secret"`)), "list exposed the secret field")
-	t.Logf("#3 GET keys HTTP %d data=%s; rotation HTTP %d returned a different secret", listResponse.Code, listed["data"], rotationResponse.Code)
+	secrets := listedPortalSecrets(t, listed["data"], clientID)
+	expiry := f.now.Add(24 * time.Hour)
+	require.Equal(t, []portalListedSecret{
+		{ID: rotatedData.ID, Prefix: rotatedData.Prefix, Status: "active"},
+		{ID: createdData.Key.ID, Prefix: createdData.Key.Prefix, Status: "active", ExpiresAt: &expiry},
+	}, secrets)
+	t.Log("BE-IDN-057 #2: rotation lists two active secrets, newest first, with the old secret's expiry")
+	for _, plain := range []string{createdData.Key.Secret, rotatedData.Secret} {
+		require.False(t, bytes.Contains(listed["data"], []byte(crypto.Fingerprint([]byte(plain)))), "list leaked a secret fingerprint")
+	}
+	require.Equal(t, "no-store", listResponse.Header().Get("Cache-Control"))
+	t.Log("BE-IDN-057 #5: list contains no plaintext or fingerprints; Cache-Control=no-store")
 	doc := readPortalContract(t)
 	validateOpenAPIResponse(t, doc, "/api/v1/portal/keys", "post", createResponse.Code, createResponse.Body.Bytes())
 	validateOpenAPIResponse(t, doc, "/api/v1/portal/keys", "get", listResponse.Code, listResponse.Body.Bytes())
@@ -197,7 +218,7 @@ func assertPortalUsage(t *testing.T, f *gatewayHTTPFixture, owner, peer model.Us
 	t.Logf("#8/#9 owner usage total=%d, summary total_calls=%d success_rate=%g p95_latency_ms=%g cost_cents=%d", usageData.Total, summaryData.TotalCalls, summaryData.SuccessRate, summaryData.P95LatencyMS, summaryData.CostCents)
 }
 
-func assertPortalForeignKeyAccess(t *testing.T, f *gatewayHTTPFixture, client portalIssued, foreign gateway.Client, foreignKey gateway.IssuedSecret) {
+func assertPortalForeignKeyAccess(t *testing.T, f *gatewayHTTPFixture, foreign gateway.Client, foreignKey gateway.IssuedSecret) {
 	t.Helper()
 	foreignGet, _ := portalRequest(t, f, http.MethodGet, fmt.Sprintf("/api/v1/portal/keys/%d", foreign.ID), nil)
 	require.Equal(t, http.StatusNotFound, foreignGet.Code, foreignGet.Body.String())
@@ -216,8 +237,79 @@ func assertPortalForeignKeyAccess(t *testing.T, f *gatewayHTTPFixture, client po
 		require.JSONEq(t, "10003", string(body["code"]))
 		t.Logf("#5 %s %s HTTP %d code=%s message=%s", tc.method, tc.path, response.Code, body["code"], body["message"])
 	}
-	keyRevokeResponse, _ := portalRequest(t, f, http.MethodPost, fmt.Sprintf("/api/v1/portal/keys/%d/secrets/%d/revoke", client.Client.ID, client.Key.ID), nil)
-	require.Equal(t, http.StatusNoContent, keyRevokeResponse.Code, keyRevokeResponse.Body.String())
+	list, listed := portalRequest(t, f, http.MethodGet, "/api/v1/portal/keys", nil)
+	require.Equal(t, http.StatusOK, list.Code)
+	require.False(t, bytes.Contains(listed["data"], []byte(foreign.AppID)), "list exposed another owner's Key")
+	t.Log("BE-IDN-057 #6: another owner's Key is absent from the list; detail and mutations return 404")
+}
+
+func assertPortalHistoricalSecretRevocation(t *testing.T, f *gatewayHTTPFixture, owner model.User, client portalIssued) {
+	t.Helper()
+	usedAt := f.now.Add(-time.Minute)
+	require.NoError(t, f.gate.Touch(f.ctx, gateway.Principal{
+		TenantID: owner.TenantID, OwnerUserID: owner.ID, ClientID: client.Client.ID, AppID: client.Client.AppID, SecretID: client.Key.ID,
+	}, usedAt))
+	list, listed := portalRequest(t, f, http.MethodGet, "/api/v1/portal/keys", nil)
+	require.Equal(t, http.StatusOK, list.Code)
+	before := listedPortalSecrets(t, listed["data"], client.Client.ID)
+	require.Len(t, before, 2)
+	require.NotEqual(t, before[0].ID, before[1].ID)
+	require.Equal(t, &usedAt, before[1].LastUsedAt)
+	historyID := before[1].ID
+	path := fmt.Sprintf("/api/v1/portal/keys/%d/secrets/%d/revoke", client.Client.ID, historyID)
+	revoked, _ := portalRequest(t, f, http.MethodPost, path, nil)
+	require.Equal(t, http.StatusNoContent, revoked.Code)
+	t.Log("BE-IDN-057 #3: revoking the historical ID obtained from the list after login returns 204")
+
+	list, listed = portalRequest(t, f, http.MethodGet, "/api/v1/portal/keys", nil)
+	require.Equal(t, http.StatusOK, list.Code)
+	after := listedPortalSecrets(t, listed["data"], client.Client.ID)
+	before[1].Status = "revoked"
+	require.Equal(t, before, after)
+	t.Log("BE-IDN-057 #4: the historical row is revoked and both IDs remain in their original order")
+	doc := readPortalContract(t)
+	validateOpenAPIResponse(t, doc, "/api/v1/portal/keys/{id}/secrets/{sid}/revoke", "post", revoked.Code, revoked.Body.Bytes())
+	validateOpenAPIResponse(t, doc, "/api/v1/portal/keys", "get", list.Code, list.Body.Bytes())
+
+	rotationPath := fmt.Sprintf("/api/v1/portal/keys/%d/secrets", client.Client.ID)
+	rotation, _ := portalRequest(t, f, http.MethodPost, rotationPath, nil)
+	require.Equal(t, http.StatusCreated, rotation.Code)
+	list, listed = portalRequest(t, f, http.MethodGet, "/api/v1/portal/keys", nil)
+	require.Equal(t, http.StatusOK, list.Code)
+	newest := listedPortalSecrets(t, listed["data"], client.Client.ID)
+	require.Len(t, newest, 3)
+	revoked, _ = portalRequest(t, f, http.MethodPost, fmt.Sprintf("%s/%d/revoke", rotationPath, newest[0].ID), nil)
+	require.Equal(t, http.StatusNoContent, revoked.Code)
+	list, listed = portalRequest(t, f, http.MethodGet, "/api/v1/portal/keys", nil)
+	require.Equal(t, http.StatusOK, list.Code)
+	prioritized := listedPortalSecrets(t, listed["data"], client.Client.ID)
+	require.Len(t, prioritized, 3)
+	require.Equal(t, [3]int64{after[0].ID, newest[0].ID, historyID}, [3]int64{prioritized[0].ID, prioritized[1].ID, prioritized[2].ID})
+	t.Log("BE-IDN-057 #4: an older active row precedes a newer revoked row; revoked rows remain newest first")
+}
+
+type portalListedSecret struct {
+	ID         int64      `json:"id"`
+	Prefix     string     `json:"prefix"`
+	Status     string     `json:"status"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+}
+
+func listedPortalSecrets(t *testing.T, data json.RawMessage, clientID int64) []portalListedSecret {
+	t.Helper()
+	var keys []struct {
+		ID      int64                `json:"id"`
+		Secrets []portalListedSecret `json:"secrets"`
+	}
+	require.NoError(t, json.Unmarshal(data, &keys))
+	for _, key := range keys {
+		if key.ID == clientID {
+			return key.Secrets
+		}
+	}
+	t.Fatalf("list is missing Key %d", clientID)
+	return nil
 }
 
 func assertPortalKeyLimit(t *testing.T, f *gatewayHTTPFixture, clientID int64) {
