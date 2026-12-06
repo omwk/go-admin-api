@@ -15,7 +15,7 @@ import (
 
 type billingStore struct{ database *db.DB }
 
-const billingWalletColumns = "w.id,w.tenant_id,coalesce(w.account_id,0) account_id,coalesce(w.app_id,'') app_id,w.currency,w.balance_cents,w.frozen_cents,w.version,w.status,w.updated_at"
+const billingWalletColumns = "w.id,w.tenant_id,w.account_id,w.currency,w.balance_cents,w.frozen_cents,w.version,w.status,w.updated_at"
 const billingTxnColumns = "id,tenant_id,wallet_id,type,amount_cents,balance_delta_cents,frozen_delta_cents,balance_after_cents,frozen_after_cents,version_after,call_id,idempotency_key,request_hash,actor_id,note,occurred_at,biz_type,biz_id,service_date"
 
 func (s *billingStore) Transaction(ctx context.Context, fn func(context.Context) error) error {
@@ -68,7 +68,7 @@ func ensureBillingAccountWallet(q *gorm.DB, tenant, owner int64, at time.Time) (
 		return billing.Wallet{}, billing.Unavailable()
 	}
 	if err := q.Table("wallet").Clauses(clause.OnConflict{DoNothing: true}).Create(map[string]any{
-		"tenant_id": tenant, "account_id": account.ID, "app_id": nil, "currency": billing.Currency,
+		"tenant_id": tenant, "account_id": account.ID, "currency": billing.Currency,
 		"balance_cents": 0, "frozen_cents": 0, "version": 1, "status": "active", "updated_at": at,
 	}).Error; err != nil {
 		return billing.Wallet{}, billing.Unavailable()
@@ -98,13 +98,27 @@ func ownedWalletQuery(q *gorm.DB, a billing.Actor) *gorm.DB {
 	return q.Table("wallet w").Joins("JOIN billing_account a ON a.tenant_id=w.tenant_id AND a.id=w.account_id").Where("w.tenant_id=? AND a.owner_user_id=?", a.TenantID, a.UserID)
 }
 
-func (s *billingStore) Wallet(ctx context.Context, tenant int64, app string) (billing.Wallet, error) {
+func (s *billingStore) WalletAccountID(ctx context.Context, tenant int64, app string) (int64, error) {
+	q, cancel := s.database.WithContext(ctx)
+	defer cancel()
+	var row struct{ AccountID int64 }
+	err := q.Table("api_client").Select("coalesce(account_id,0) account_id").
+		Where("tenant_id=? AND app_id=?", tenant, app).Take(&row).Error
+	if err != nil {
+		return 0, billingDBError(err)
+	}
+	if row.AccountID <= 0 {
+		return 0, billing.Missing()
+	}
+	return row.AccountID, nil
+}
+
+func (s *billingStore) WalletByAccount(ctx context.Context, tenant, accountID int64) (billing.Wallet, error) {
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	var out billing.Wallet
 	err := q.Table("wallet w").Select(billingWalletColumns).
-		Joins("JOIN api_client c ON c.tenant_id=w.tenant_id AND c.account_id=w.account_id").
-		Where("w.tenant_id=? AND c.app_id=? AND w.currency=? AND w.status<>'closed'", tenant, app, billing.Currency).Take(&out).Error
+		Where("w.tenant_id=? AND w.account_id=? AND w.currency=?", tenant, accountID, billing.Currency).Take(&out).Error
 	return out, billingDBError(err)
 }
 
@@ -120,10 +134,10 @@ func (s *billingStore) AccountWallets(ctx context.Context, a billing.Actor) ([]b
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	out := []billing.AccountWallet{}
-	err := q.Table("wallet w").Select("w.id,w.account_id,a.owner_user_id,coalesce(u.nickname,u.username) owner_name,w.app_id,w.currency,w.balance_cents,w.frozen_cents,w.status,w.updated_at").
+	err := q.Table("wallet w").Select("w.id,w.account_id,a.owner_user_id,coalesce(u.nickname,u.username) owner_name,w.currency,w.balance_cents,w.frozen_cents,w.status,w.updated_at").
 		Joins("JOIN billing_account a ON a.tenant_id=w.tenant_id AND a.id=w.account_id").
 		Joins("JOIN sys_user u ON u.tenant_id=a.tenant_id AND u.id=a.owner_user_id").
-		Where("w.tenant_id=? AND w.account_id IS NOT NULL", a.TenantID).Order("w.id DESC").Limit(100).Find(&out).Error
+		Where("w.tenant_id=?", a.TenantID).Order("w.id DESC").Limit(100).Find(&out).Error
 	return out, billingDBError(err)
 }
 

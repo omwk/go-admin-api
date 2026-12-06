@@ -433,17 +433,16 @@ components:
     AccountWallet:
       type: object
       additionalProperties: false
-      required: [id, account_id, owner_user_id, owner_name, app_id, currency, balance_cents, frozen_cents, status, updated_at]
+      required: [id, account_id, owner_user_id, owner_name, currency, balance_cents, frozen_cents, status, updated_at]
       properties:
         id: {type: integer, format: int64}
         account_id: {type: integer, format: int64, minimum: 1}
         owner_user_id: {type: integer, format: int64, minimum: 1}
         owner_name: {type: string}
-        app_id: {type: string, nullable: true}
         currency: {type: string, enum: [CNY]}
         balance_cents: {type: integer, format: int64, minimum: 0}
         frozen_cents: {type: integer, format: int64, minimum: 0}
-        status: {type: string, enum: [active, frozen, closed]}
+        status: {type: string, enum: [active, frozen]}
         updated_at: {type: string, format: date-time}
     RechargeCodePage:
       type: object

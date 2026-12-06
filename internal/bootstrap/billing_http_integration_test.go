@@ -101,12 +101,12 @@ func TestBillingHTTPIntegrationRechargeManagementAndRedeem(t *testing.T) {
 	require.Len(t, wallets, 1)
 	require.Equal(t, f.wallet.AccountID, wallets[0].AccountID)
 	require.Equal(t, f.gatewayActor().UserID, wallets[0].OwnerUserID)
-	require.Nil(t, wallets[0].AppID)
+	require.NotContains(t, string(body["data"]), `"app_id"`)
 	w, body = f.manage(t, "POST", "/wallets", map[string]any{"owner_user_id": f.gatewayActor().UserID}, "open-account")
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var opened billing.Wallet
 	require.NoError(t, json.Unmarshal(body["data"], &opened))
 	require.Equal(t, f.wallet.ID, opened.ID)
-	w, _ = f.manage(t, "POST", "/wallets", map[string]any{"app_id": f.client.AppID}, "old-app-wallet")
-	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Equal(t, f.wallet.AccountID, opened.AccountID)
+	require.NotContains(t, string(body["data"]), `"app_id"`)
 }

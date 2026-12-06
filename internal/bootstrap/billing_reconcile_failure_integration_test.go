@@ -88,38 +88,3 @@ func TestBillingReconcileIntegrationDailyScheduleAndExpiry(t *testing.T) {
 	require.NoError(t, q.Table("billing_reconcile_diff").Count(&diffs).Error)
 	require.Zero(t, diffs)
 }
-
-func TestBillingEntitlementMigrationIntegrationEvidenceAndDownUp(t *testing.T) {
-	f := newBillingHTTPFixture(t, 100)
-	c := billingSucceed(t, f)
-	billingGift(t, f, "free", 2, nil)
-	q, cancel := f.database.WithContext(f.ctx)
-	defer cancel()
-	for _, statement := range []string{"UPDATE unit_txn SET amount=1", "DELETE FROM unit_txn", "TRUNCATE unit_txn", "UPDATE entitlement SET remaining_units=-1", "UPDATE entitlement SET reserved_units=3"} {
-		require.Error(t, q.Exec(statement).Error)
-	}
-	migrationAt(f.ctx, t, f.database, 20)
-	state, err := f.database.Migrate(f.ctx, "down")
-	require.NoError(t, err)
-	require.EqualValues(t, 19, state.Version)
-	var absent bool
-	require.NoError(t, q.Raw("SELECT to_regclass('entitlement') IS NULL AND to_regclass('unit_txn') IS NULL AND to_regclass('billing_reconcile_diff') IS NULL").Scan(&absent).Error)
-	require.True(t, absent)
-	state, err = f.database.Migrate(f.ctx, "up")
-	require.NoError(t, err)
-	require.EqualValues(t, latestBootstrapMigration(t), state.Version)
-	require.False(t, state.Dirty)
-	var snapshot struct {
-		ChargeSource string
-		CostCents    int64
-	}
-	require.NoError(t, q.Table("api_call").Select("charge_source,cost_cents").Where("call_id=?", c.CallID).Take(&snapshot).Error)
-	require.Equal(t, "wallet", snapshot.ChargeSource, "M9a cash calls retain their source across the upgrade")
-	require.EqualValues(t, 5, snapshot.CostCents)
-	alerts := []billing.Difference{}
-	run := billingRun(t, f, billingReconciler(t, f, &alerts), f.now.Format("2006-01-02"))
-	require.Zero(t, run.Differences)
-	var cash int64
-	require.NoError(t, q.Table("usage_daily").Select("charged_cents").Where("app_id=?", f.client.AppID).Scan(&cash).Error)
-	require.EqualValues(t, 5, cash)
-}

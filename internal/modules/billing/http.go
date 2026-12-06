@@ -134,7 +134,6 @@ func (h *AdminHandler) codePage(c *gin.Context, a Actor) (CodePage, error) {
 type walletView struct {
 	ID             int64     `json:"id"`
 	AccountID      int64     `json:"account_id"`
-	AppID          *string   `json:"app_id"`
 	Currency       string    `json:"currency"`
 	BalanceCents   int64     `json:"balance_cents"`
 	FrozenCents    int64     `json:"frozen_cents"`
@@ -145,11 +144,7 @@ type walletView struct {
 }
 
 func viewWallet(w Wallet) walletView {
-	var appID *string
-	if w.AppID != "" {
-		appID = &w.AppID
-	}
-	return walletView{ID: w.ID, AccountID: w.AccountID, AppID: appID, Currency: w.Currency, BalanceCents: w.BalanceCents,
+	return walletView{ID: w.ID, AccountID: w.AccountID, Currency: w.Currency, BalanceCents: w.BalanceCents,
 		FrozenCents: w.FrozenCents, Version: w.Version, Status: w.Status, UpdatedAt: w.UpdatedAt, AvailableCents: w.BalanceCents - w.FrozenCents}
 }
 
