@@ -52,6 +52,10 @@ func RegisterRoutes(router *gin.Engine, auth *identity.AuthService, service *Ser
 	group.PATCH("/keys/:id", h.updateKey)
 	group.POST("/keys/:id/secrets", h.rotateKey)
 	group.POST("/keys/:id/secrets/:sid/revoke", h.revokeKey)
+	group.GET("/routes", h.routes)
+	group.GET("/keys/:id/routes", h.keyRoutes)
+	group.POST("/keys/:id/routes", h.subscribeRoute)
+	group.DELETE("/keys/:id/routes/:grant_id", h.unsubscribeRoute)
 	group.GET("/usage", h.usage)
 	group.GET("/usage/summary", h.usageSummary)
 	return nil

@@ -17,6 +17,9 @@ func (h *handler) write(c *gin.Context, raw []byte, status int, issuesSecret boo
 	actor := portalActor(c)
 	input := idem.Input{Key: c.GetHeader("Idempotency-Key"), Method: c.Request.Method, Route: c.FullPath(),
 		PathParams: []string{c.Param("id"), c.Param("sid")}, Body: raw}
+	if grantID := c.Param("grant_id"); grantID != "" {
+		input.PathParams = append(input.PathParams, grantID)
+	}
 	out, err := h.service.execute(c.Request.Context(), actor, h.requests, input, status, issuesSecret, run)
 	if err != nil {
 		httpx.Fail(c, err)

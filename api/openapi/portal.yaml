@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Portal API
   version: 1.0.0
-  description: Authenticated self-service APIs for an account's wallet, keys and usage.
+  description: Authenticated self-service APIs for an account's wallet, keys, route subscriptions and usage.
 security:
   - bearerAuth: []
 paths:
@@ -209,6 +209,88 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/routes:
+    get:
+      operationId: listPortalRoutes
+      responses:
+        '200':
+          description: Enabled public routes in the caller's tenant.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/PublicRoute' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/keys/{id}/routes:
+    get:
+      operationId: listPortalKeyRoutes
+      parameters:
+        - { $ref: '#/components/parameters/KeyID' }
+      responses:
+        '200':
+          description: Grants for public routes on the caller's key.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/RouteGrant' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: subscribePortalKeyRoute
+      parameters:
+        - { $ref: '#/components/parameters/KeyID' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [route_id]
+              properties:
+                route_id: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '201':
+          description: Active route grant with both quotas set to zero (unlimited).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/RouteGrant' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/keys/{id}/routes/{grant_id}:
+    delete:
+      operationId: unsubscribePortalKeyRoute
+      parameters:
+        - { $ref: '#/components/parameters/KeyID' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - name: grant_id
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '204': { description: Route grant removed }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/v1/portal/usage:
     get:
       operationId: listPortalUsage
@@ -402,6 +484,35 @@ components:
       properties:
         client: { $ref: '#/components/schemas/Key' }
         key: { $ref: '#/components/schemas/IssuedSecret' }
+    PublicRoute:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, method, path, route_group, billing_mode, price_cents, units_per_call, currency]
+      properties:
+        id: *int64
+        code: { type: string }
+        name: { type: string }
+        method: { type: string }
+        path: { type: string }
+        route_group: { type: string }
+        billing_mode: { type: string, enum: [free, per_call, package] }
+        price_cents: *int64
+        units_per_call: *int64
+        currency: { type: string }
+    RouteGrant:
+      type: object
+      additionalProperties: false
+      required: [grant_id, route_id, route_code, route_name, method, path, status, quota_daily, quota_monthly]
+      properties:
+        grant_id: *int64
+        route_id: *int64
+        route_code: { type: string }
+        route_name: { type: string }
+        method: { type: string }
+        path: { type: string }
+        status: { type: string, enum: [active, suspended] }
+        quota_daily: *int64
+        quota_monthly: *int64
     Usage:
       type: object
       additionalProperties: false
