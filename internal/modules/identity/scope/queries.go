@@ -90,6 +90,8 @@ func queryEntities() map[string]string {
 		"Sessions.Sessions": "sys_refresh_token", "Sessions.SessionFamily": "sys_refresh_token",
 		"Auth.Transaction": "", "Auth.UserForLogin": "sys_user", "Auth.SaveLogin": "sys_user", "Auth.RefreshByHash": "sys_refresh_token", "Auth.LockSession": "sys_refresh_token", "Auth.Family": "sys_refresh_token", "Auth.SessionRevoked": "sys_refresh_token", "Auth.InsertRefresh": "sys_refresh_token", "Auth.ClaimRefresh": "sys_refresh_token", "Auth.LinkRefresh": "sys_refresh_token", "Auth.RevokeFamily": "sys_refresh_token",
 		"Profile.Identity": "sys_user", "Profile.Menus": "sys_menu", "Profile.RoleMenus": "sys_role_menu",
-		"Seed.Transaction": "", "Seed.LockSeed": "", "Seed.SeedPermissions": "sys_permission", "Seed.SeedMenus": "sys_menu", "Seed.SeedRoles": "sys_role sys_role_permission sys_role_menu", "Seed.SeedAdmin": "sys_user sys_dept sys_user_role",
+		"Seed.Transaction": "", "Seed.LockSeed": "", "Seed.SeedPermissions": "sys_permission", "Seed.SeedMenus": "sys_menu",
+		"Seed.SyncPermissions": "sys_permission", "Seed.SyncMenus": "sys_menu",
+		"Seed.SeedRoles": "sys_role sys_role_permission sys_role_menu", "Seed.SeedAdmin": "sys_user sys_dept sys_user_role",
 	}
 }

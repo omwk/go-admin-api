@@ -35,6 +35,24 @@ func SeedIdentity(ctx context.Context, database *db.DB, password string) error {
 	return seedNotificationTemplates(ctx, database)
 }
 
+// SyncTenantCatalog inserts catalog menus and permissions missing from one tenant.
+func SyncTenantCatalog(ctx context.Context, database *db.DB, tenant int64) (identity.CatalogSyncResult, error) {
+	service, err := identity.NewSeedService(&seedStore{authStore: newAuthStore(database)})
+	if err != nil {
+		return identity.CatalogSyncResult{}, err
+	}
+	return service.SyncCatalog(ctx, tenant)
+}
+
+// ActiveTenantIDs returns non-archived active tenants in stable ID order.
+func ActiveTenantIDs(ctx context.Context, database *db.DB) ([]int64, error) {
+	q, cancel := database.WithContext(ctx)
+	defer cancel()
+	var tenants []int64
+	err := q.Model(&model.Tenant{}).Where("status = ? AND deleted_at IS NULL", "active").Order("id").Pluck("id", &tenants).Error
+	return tenants, err
+}
+
 func (s *seedStore) LockSeed(ctx context.Context, tenant int64) error {
 	if tenant <= 0 {
 		return errors.New("seed tenant is required")

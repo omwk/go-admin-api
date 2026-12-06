@@ -34,6 +34,9 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 	if len(args) > 0 && args[0] == "audit-prune" {
 		return auditPrune(ctx, args[1:], out)
 	}
+	if len(args) > 0 && args[0] == "menu-sync" {
+		return menuSync(ctx, args[1:], out)
+	}
 	if len(args) == 2 && args[0] == "permissions" && args[1] == "export" {
 		return permission.Export(out)
 	}
@@ -47,7 +50,7 @@ func run(ctx context.Context, args []string, out io.Writer) (err error) {
 		return dictionaries(ctx, out, args[0] == "dict-reset")
 	}
 	if len(args) != 2 || args[0] != "migrate" || !validMigrationCommand(args[1]) {
-		return errors.New("usage: cli migrate up|down|version | seed | dict-reset | dict-backfill | permissions export | permissions grant --role <code> --codes <csv> --release <id> | audit-prune --before <RFC3339> [--force]")
+		return errors.New("usage: cli migrate up|down|version | seed | menu-sync [--tenant <id>] | dict-reset | dict-backfill | permissions export | permissions grant --role <code> --codes <csv> --release <id> | audit-prune --before <RFC3339> [--force]")
 	}
 	database, err := openDatabase(ctx)
 	if err != nil {
@@ -137,6 +140,21 @@ func seed(ctx context.Context, out io.Writer) (err error) {
 		if _, err := fmt.Fprintln(out, "warning: seed committed but authorization cache invalidation failed; restore Redis and rerun seed or follow the documented emergency cache cleanup"); err != nil {
 			return err
 		}
+	}
+	tenants, err := bootstrap.ActiveTenantIDs(ctx, database)
+	if err != nil {
+		return err
+	}
+	otherTenants := make([]int64, 0, len(tenants))
+	for _, tenant := range tenants {
+		if tenant != 1 {
+			otherTenants = append(otherTenants, tenant)
+		}
+	}
+	if err := syncCatalogTenants(ctx, otherTenants, func(ctx context.Context, tenant int64) (identity.CatalogSyncResult, error) {
+		return bootstrap.SyncTenantCatalog(ctx, database, tenant)
+	}, io.Discard); err != nil {
+		return fmt.Errorf("seed completed with catalog sync failures: %w", err)
 	}
 	_, err = fmt.Fprintln(out, "seed completed")
 	return err

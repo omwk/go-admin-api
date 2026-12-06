@@ -35,6 +35,14 @@ func TestSeedRepositoryReflectionDryRunMatrix(t *testing.T) {
 		"SeedMenus": {func(s *seedStore) error {
 			return s.SeedMenus(context.Background(), 17, []repo.SeedMenu{{Row: model.Menu{Path: &path, Type: "menu"}}})
 		}, []string{"tenant_id = 17", "path = '/matrix-seed'"}},
+		"SyncPermissions": {func(s *seedStore) error {
+			_, err := s.SyncPermissions(context.Background(), 17, []model.Permission{{Code: permission.SystemUserList, Module: "system", Type: "api"}})
+			return err
+		}, []string{"INSERT INTO", "tenant_id", "17", "ON CONFLICT", "DO NOTHING"}},
+		"SyncMenus": {func(s *seedStore) error {
+			_, err := s.SyncMenus(context.Background(), 17, []repo.SeedMenu{{Row: model.Menu{Path: &path, Type: "menu"}}})
+			return err
+		}, []string{"tenant_id = 17", "INSERT INTO", "'/matrix-seed'"}},
 		"SeedRoles": {func(s *seedStore) error {
 			return s.SeedRoles(context.Background(), 17, []repo.SeedRole{{Row: model.Role{Code: "matrix", DataScope: "self"}}})
 		}, []string{"tenant_id = 17", "code = 'matrix'", "INSERT INTO"}},

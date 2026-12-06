@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -14,6 +15,33 @@ import (
 	"github.com/omwk/go-admin-api/internal/modules/identity/refresh"
 	"github.com/stretchr/testify/require"
 )
+
+func TestSeedCLIIntegrationSyncsOtherActiveTenants(t *testing.T) {
+	f := newSeedFixture(t)
+	q, cancel := f.database.WithContext(f.ctx)
+	active := model.Tenant{Code: "seed-sync-active", Name: "Seed sync active", Status: "active", Settings: json.RawMessage(`{}`)}
+	suspended := model.Tenant{Code: "seed-sync-suspended", Name: "Seed sync suspended", Status: "suspended", Settings: json.RawMessage(`{}`)}
+	require.NoError(t, q.Create(&active).Error)
+	require.NoError(t, q.Create(&suspended).Error)
+	cancel()
+
+	var output bytes.Buffer
+	require.NoError(t, run(f.ctx, []string{"seed"}, &output))
+	require.Equal(t, "seed completed\n", output.String())
+	require.EqualValues(t, 42, cliTenantCount(t, f, "sys_menu", active.ID))
+	require.EqualValues(t, len(permission.All()), cliTenantCount(t, f, "sys_permission", active.ID))
+	require.Zero(t, cliTenantCount(t, f, "sys_menu", suspended.ID))
+	require.Zero(t, cliTenantCount(t, f, "sys_role_menu", active.ID), "catalog sync must not grant menus")
+}
+
+func cliTenantCount(t *testing.T, f *seedFixture, table string, tenant int64) int64 {
+	t.Helper()
+	q, cancel := f.database.WithContext(f.ctx)
+	defer cancel()
+	var count int64
+	require.NoError(t, q.Table(table).Where("tenant_id = ?", tenant).Count(&count).Error)
+	return count
+}
 
 func TestSeedCLIIntegrationUpgradeInvalidatesCachedMenus(t *testing.T) {
 	// FOLLOWUP-SEED §3.1/2/6: cached menus and permissions change in the existing session.
