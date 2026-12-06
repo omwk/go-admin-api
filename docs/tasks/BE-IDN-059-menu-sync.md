@@ -27,15 +27,27 @@ tenant 26 sys_menu = 21
 
 ## 1. 改动
 
-### 1.1 目录同步
+### 1.1 目录同步（**不能复用 SeedMenus / SeedPermissions**）
+
+实测：`seedStore.SeedMenus` 对已存在菜单执行全字段 `Updates`；
+`SeedPermissions` 冲突时更新 name/module/type。
+二者都会覆盖租户修改，不能用于同步。
+
+新增**只插入**的路径：
 
 ```go
-// 只插入缺失项；不修改、不删除、不授权角色
-func (s *Service) SyncCatalog(ctx context.Context, tenant int64) (CatalogSyncResult, error)
+// seedStore 新增
+SyncMenus(ctx, tenant int64, rows []repo.SeedMenu) (added int, err error)
+SyncPermissions(ctx, tenant int64, rows []model.Permission) (added int, err error)
+
+// identity.SeedService 新增
+SyncCatalog(ctx context.Context, tenant int64) (CatalogSyncResult, error)
 ```
 
-- 菜单：复用 `SeedMenus`（按 path 幂等）
-- 权限：复用 `SeedPermissions`（按 code 幂等）
+- `SyncMenus`：按 `(tenant_id, path)` 查存在则跳过；不存在才 Insert，
+  父级按已存在/本次新建的 ID 解析（保持 `seedMenus()` 顺序）
+- `SyncPermissions`：`OnConflict{tenant_id, code}.DoNothing`
+- 不修改、不删除、不授权
 - 返回 `{tenant_id, menus_added, permissions_added}`
 
 ### 1.2 CLI
@@ -75,11 +87,11 @@ go run ./cmd/cli menu-sync --tenant 26
 分支：feat/be-idn-059-menu-sync（从最新 main c0d2c22 开）
 
 必读：本卡、internal/modules/identity/seed.go（Service.Run）、
-internal/bootstrap/identity_seed.go、identity_seed_catalog.go、
+internal/bootstrap/identity_seed.go、internal/modules/identity/seed_catalog.go、internal/modules/identity/seed.go（SeedService）、
 ProvisionTenant / materializeMenus、cmd/cli/main.go
 
 改动：
-1. identity.Service.SyncCatalog（菜单+权限幂等补齐）
+1. identity.SeedService.SyncCatalog + seedStore.SyncMenus/SyncPermissions（只插入）
 2. cmd/cli menu-sync（全部/指定租户，失败继续）
 3. seed 后同步其它 active 租户
 4. ProvisionTenant 在模板写入后同步
