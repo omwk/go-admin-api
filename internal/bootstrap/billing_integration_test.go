@@ -42,7 +42,9 @@ func (f *billingFixture) charge() billing.Charge {
 
 func (f *billingFixture) assertFunds(t *testing.T, balance, frozen int64) {
 	t.Helper()
-	w, err := f.ledger.Wallet(f.ctx, 1, f.client.AppID)
+	accountID, err := f.ledger.WalletAccountID(f.ctx, 1, f.client.AppID)
+	require.NoError(t, err)
+	w, err := f.ledger.WalletByAccount(f.ctx, 1, accountID)
 	require.NoError(t, err)
 	require.Equal(t, balance, w.BalanceCents)
 	require.Equal(t, frozen, w.FrozenCents)

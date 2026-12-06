@@ -70,14 +70,20 @@ func TestIdentityTenantPurgeIntegrationBusinessDataBlocks(t *testing.T) {
 	for _, tc := range []struct{ name, sql string }{
 		{"category", `INSERT INTO category(tenant_id,name,path,level) VALUES(?,'purge-blocker','1',1)`},
 		{"gateway", `INSERT INTO api_route(tenant_id,code,name,capability,method,path,route_group,created_by) VALUES(?,'purge-blocker','fixture','fixture','GET','/open/v1/fixture','fixture',1)`},
-		{"wallet", `INSERT INTO wallet(tenant_id,app_id) VALUES(?,'purge-blocker')`},
+		{"wallet", `WITH account_row AS (
+			INSERT INTO billing_account(tenant_id,owner_user_id,name) VALUES(?,1,'purge-blocker') RETURNING id
+		) INSERT INTO wallet(tenant_id,account_id) SELECT ?,id FROM account_row`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTenantFixture(t)
 			result := f.provision(t, f.template(t, "business-block").ID, "business-block")
 			q, cancel := f.database.WithContext(f.ctx)
 			defer cancel()
-			require.NoError(t, q.Exec(tc.sql, result.TenantID).Error)
+			if tc.name == "wallet" {
+				require.NoError(t, q.Exec(tc.sql, result.TenantID, result.TenantID).Error)
+			} else {
+				require.NoError(t, q.Exec(tc.sql, result.TenantID).Error)
+			}
 			purgeGrace(t, f, 0)
 			archiveTenantForPurge(t, f, result.TenantID)
 			before := tenantPurgeFingerprint(t, f, result.TenantID)

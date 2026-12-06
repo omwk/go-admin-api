@@ -109,7 +109,19 @@ func (s *billingReconcileStore) restoreCharge(ctx context.Context, a billing.Act
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	if c.Source == "wallet" {
-		w, err := (&billingStore{database: s.database}).Wallet(ctx, a.TenantID, d.AppID)
+		accountID := int64(0)
+		if d.AccountID != nil {
+			accountID = *d.AccountID
+		} else {
+			accountID, err = (&billingStore{database: s.database}).WalletAccountID(ctx, a.TenantID, d.AppID)
+			if err != nil {
+				return c, false, err
+			}
+		}
+		if accountID <= 0 {
+			return c, false, billing.TerminalConflict()
+		}
+		w, err := (&billingStore{database: s.database}).WalletByAccount(ctx, a.TenantID, accountID)
 		if err != nil {
 			return c, false, err
 		}

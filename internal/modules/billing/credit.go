@@ -54,7 +54,7 @@ func (s *Service) EnsureOwnerWallet(ctx context.Context, actor Actor) (Wallet, e
 	return s.OpenAccount(ctx, actor, actor.UserID)
 }
 
-// Wallets lists only the actor's application wallets.
+// Wallets lists only the actor's account wallets.
 func (s *Service) Wallets(ctx context.Context, a Actor) ([]Wallet, error) {
 	return s.store.Wallets(ctx, a)
 }
@@ -64,10 +64,18 @@ func (s *Service) Txns(ctx context.Context, a Actor, id int64) ([]Txn, error) {
 	return s.store.Txns(ctx, a, id)
 }
 
-// Balance reads one authenticated application's settlement wallet.
+// Balance reads the wallet shared by an authenticated application's account.
 func (s *Service) Balance(ctx context.Context, tenant int64, app string) (Balance, error) {
-	w, err := s.store.Wallet(ctx, tenant, app)
+	w, err := s.walletForApp(ctx, tenant, app)
 	return w.View(), err
+}
+
+func (s *Service) walletForApp(ctx context.Context, tenant int64, app string) (Wallet, error) {
+	accountID, err := s.store.WalletAccountID(ctx, tenant, app)
+	if err != nil {
+		return Wallet{}, err
+	}
+	return s.store.WalletByAccount(ctx, tenant, accountID)
 }
 
 // Topup adds funds once per actor-scoped idempotency key and audits the balance change.
@@ -135,7 +143,7 @@ func (s *Service) ListCodes(ctx context.Context, a Actor, status string, page, s
 // Redeem atomically consumes a valid credential, adds funds, and appends its ledger entry.
 func (s *Service) Redeem(ctx context.Context, tenant int64, app, text string) (Balance, error) {
 	return s.redeem(ctx, Actor{TenantID: tenant}, app, text, func(tx context.Context) (Wallet, error) {
-		return s.store.Wallet(tx, tenant, app)
+		return s.walletForApp(tx, tenant, app)
 	})
 }
 

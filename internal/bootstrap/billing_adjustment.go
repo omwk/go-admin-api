@@ -14,7 +14,7 @@ import (
 )
 
 func (s *billingStatementStore) Adjust(ctx context.Context, a billing.Actor, in billing.AdjustmentInput, key, hash string, at time.Time) (billing.Adjustment, error) {
-	original, w, err := s.adjustmentOriginal(ctx, a, in.OriginalTxnID)
+	original, w, appID, err := s.adjustmentOriginal(ctx, a, in.OriginalTxnID)
 	if err != nil {
 		return billing.Adjustment{}, err
 	}
@@ -40,14 +40,14 @@ func (s *billingStatementStore) Adjust(ctx context.Context, a billing.Actor, in 
 			return out, billing.Invalid()
 		}
 	}
-	if err := s.checkAdjustmentDifference(ctx, a, w.AppID, original.CallID, in.DiffID); err != nil {
+	if err := s.checkAdjustmentDifference(ctx, a, appID, original.CallID, in.DiffID); err != nil {
 		return out, err
 	}
-	period, err := s.adjustmentPeriod(ctx, a, w.AppID, at)
+	period, err := s.adjustmentPeriod(ctx, a, appID, at)
 	if err != nil {
 		return out, err
 	}
-	out = billing.Adjustment{TenantID: a.TenantID, AppID: w.AppID, Currency: w.Currency, AdjustmentInput: in, ActorID: a.UserID, IdempotencyKey: key, RequestHash: hash, Status: "open", PeriodStart: period, CreatedAt: at}
+	out = billing.Adjustment{TenantID: a.TenantID, AppID: appID, Currency: w.Currency, AdjustmentInput: in, ActorID: a.UserID, IdempotencyKey: key, RequestHash: hash, Status: "open", PeriodStart: period, CreatedAt: at}
 	if err := q.Table("billing_adjustment").Create(&out).Error; err != nil {
 		return out, billing.Unavailable()
 	}
@@ -57,28 +57,27 @@ func (s *billingStatementStore) Adjust(ctx context.Context, a billing.Actor, in 
 	return s.applyAdjustment(ctx, a, out, original, w, at)
 }
 
-func (s *billingStatementStore) adjustmentOriginal(ctx context.Context, a billing.Actor, id int64) (billing.Txn, billing.Wallet, error) {
+func (s *billingStatementStore) adjustmentOriginal(ctx context.Context, a billing.Actor, id int64) (billing.Txn, billing.Wallet, string, error) {
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	var original billing.Txn
 	err := q.Table("wallet_txn").Select(billingTxnColumns).Where("tenant_id=? AND id=? AND type='settle' AND biz_type='api_call'", a.TenantID, id).Take(&original).Error
 	if err != nil {
-		return original, billing.Wallet{}, billingDBError(err)
+		return original, billing.Wallet{}, "", billingDBError(err)
 	}
 	w, err := (&billingStore{database: s.database}).OwnedWallet(ctx, a, original.WalletID)
 	if err != nil {
-		return original, w, err
+		return original, w, "", err
 	}
 	var attribution struct{ AppID string }
 	if err := q.Table("call_charge").Select("app_id").Where("tenant_id=? AND call_id=?", a.TenantID, original.CallID).Take(&attribution).Error; err != nil {
-		return original, w, billingDBError(err)
+		return original, w, "", billingDBError(err)
 	}
-	w.AppID = attribution.AppID
-	if err := s.lockApp(ctx, a, w.AppID); err != nil {
-		return original, w, err
+	if err := s.lockApp(ctx, a, attribution.AppID); err != nil {
+		return original, w, "", err
 	}
 	err = q.Table("wallet_txn").Select(billingTxnColumns).Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND id=?", a.TenantID, id).Take(&original).Error
-	return original, w, billingDBError(err)
+	return original, w, attribution.AppID, billingDBError(err)
 }
 
 func (s *billingStatementStore) ApplyAdjustment(ctx context.Context, a billing.Actor, id int64, at time.Time) (billing.Adjustment, error) {
@@ -88,7 +87,7 @@ func (s *billingStatementStore) ApplyAdjustment(ctx context.Context, a billing.A
 	if err := ownedStatementQuery(q, a, "billing_adjustment").Select(adjustmentColumns).Where("id=?", id).Take(&out).Error; err != nil {
 		return out, billingDBError(err)
 	}
-	original, w, err := s.adjustmentOriginal(ctx, a, out.OriginalTxnID)
+	original, w, _, err := s.adjustmentOriginal(ctx, a, out.OriginalTxnID)
 	if err != nil {
 		return out, err
 	}
@@ -123,7 +122,7 @@ func (s *billingStatementStore) applyAdjustment(ctx context.Context, a billing.A
 	if err := q.Table("wallet_txn").Select(billingTxnColumns).Where("idempotency_key=?", ledgerKey).Take(&ledger).Error; err != nil {
 		return out, billingDBError(err)
 	}
-	period, err := s.adjustmentPeriod(ctx, a, w.AppID, at)
+	period, err := s.adjustmentPeriod(ctx, a, out.AppID, at)
 	if err != nil {
 		return out, err
 	}

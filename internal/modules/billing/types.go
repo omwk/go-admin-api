@@ -8,7 +8,7 @@ import (
 // Currency is the only settlement currency supported by M9a.
 const Currency = "CNY"
 
-// Actor identifies the human responsible for an owned application's funding.
+// Actor identifies the human responsible for an owned account's funding.
 type Actor struct{ TenantID, UserID int64 }
 
 // Wallet reports book balance and its reserved portion in integer cents.
@@ -17,7 +17,6 @@ type Wallet struct {
 	ID           int64     `json:"id"`
 	TenantID     int64     `json:"-"`
 	AccountID    int64     `json:"account_id"`
-	AppID        string    `json:"app_id"`
 	Currency     string    `json:"currency"`
 	BalanceCents int64     `json:"balance_cents"`
 	FrozenCents  int64     `json:"frozen_cents"`
@@ -32,7 +31,6 @@ type AccountWallet struct {
 	AccountID    int64     `json:"account_id"`
 	OwnerUserID  int64     `json:"owner_user_id"`
 	OwnerName    string    `json:"owner_name"`
-	AppID        *string   `json:"app_id"`
 	Currency     string    `json:"currency"`
 	BalanceCents int64     `json:"balance_cents"`
 	FrozenCents  int64     `json:"frozen_cents"`
@@ -135,7 +133,8 @@ type Store interface {
 	OpenWallet(context.Context, Actor, string, time.Time) (Wallet, error)
 	OpenAccount(context.Context, Actor, int64, time.Time) (Wallet, error)
 	OwnedWallet(context.Context, Actor, int64) (Wallet, error)
-	Wallet(context.Context, int64, string) (Wallet, error)
+	WalletAccountID(context.Context, int64, string) (int64, error)
+	WalletByAccount(context.Context, int64, int64) (Wallet, error)
 	Wallets(context.Context, Actor) ([]Wallet, error)
 	AccountWallets(context.Context, Actor) ([]AccountWallet, error)
 	AccountWalletForOwner(context.Context, Actor) (Wallet, error)
