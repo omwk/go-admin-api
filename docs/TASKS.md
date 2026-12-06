@@ -235,7 +235,7 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 | `BE-IDN-056-portal-meta.md` | 新增 | PLT | 已合并 #96 | 前台元信息接口 |
 | `FE-031.md` | 新增 | PLT | 已合并 #38（6/8 由 FE-032 补） | 用户前台 /portal |
 | `BE-IDN-058-portal-subscribe.md` | 新增 | PLT | 已合并 #98 | 前台自助订阅路由 |
-| `BE-IDN-059-menu-sync.md` | 修复 | SYS | **待实现** | 菜单目录同步到所有租户 |
+| `BE-IDN-059-menu-sync.md` | 修复 | SYS | 已合并 #99 | 菜单目录同步到所有租户 |
 | `BE-IDN-060-wallet-cleanup.md` | 重构 | BIL | **待实现** | 清理钱包遗留模型 |
 | `FE-032.md` | 修复 | PLT | 已合并 #39 | 前台订阅 API 与吊销修复 |
 | `BE-IDN-057-portal-secret-ids.md` | 修复 | PLT | 已合并 #97 | 前台 Key 列表返回密钥 ID |
