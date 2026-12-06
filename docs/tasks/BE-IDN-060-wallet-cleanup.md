@@ -39,7 +39,7 @@ ALTER TABLE wallet ALTER COLUMN account_id SET NOT NULL;
 ALTER TABLE wallet ADD CONSTRAINT wallet_account_unique UNIQUE (account_id);
 ```
 
-- 保留 `wallet_txn.app_id`（消费归属仍需要）
+- 消费归属保留在 `call_charge.app_id` / `unit_txn.app_id`；`wallet_txn` 通过 `call_id` 关联，**不新增 `wallet_txn.app_id`**
 - 若存在 account 钱包以外的数据，迁移直接失败（不静默丢账）
 
 ### 1.2 代码清理
@@ -61,7 +61,7 @@ ALTER TABLE wallet ADD CONSTRAINT wallet_account_unique UNIQUE (account_id);
 | 4 | 补偿 | 按账户补偿正确 |
 | 5 | 对账 | 账户余额 = 流水汇总，无差异 |
 | 6 | API | GET /admin/wallets 无 app_id 字段 |
-| 7 | 测试 | 删除的兼容用例不再存在；全量通过 |
+| 7 | 测试 | 删除的兼容用例不再存在；全量通过；wallet_txn 无 app_id |
 | 8 | 迁移 | up/down 可逆到 0 再 up |
 | 9 | 全量 | `verify` 通过 |
 
@@ -86,7 +86,7 @@ billing_reconcile_*.go、billing_statement_*.go）、api/openapi/billing.yaml
 5. 测试更新为账户维度，删除旧兼容用例
 
 约束：
-- 保留 wallet_txn.app_id
+- 消费归属保留在 call_charge.app_id / unit_txn.app_id，wallet_txn 不加列
 - 不做数据兼容；发现异常数据时迁移失败而非静默删除
 - 旧迁移文件不改
 
