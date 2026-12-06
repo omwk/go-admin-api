@@ -125,6 +125,6 @@ type Service struct {
 	store        Store
 	money        *billing.Service
 	lifecycle    *gateway.Service
-	management   gateway.ManagementStore
+	management   KeyStore
 	observations *gateway.ObservationService
 }

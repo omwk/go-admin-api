@@ -29,14 +29,14 @@ func TestGatewayPortalOpenAPIContract(t *testing.T) {
 	require.NotEmpty(t, doc["security"])
 	router := gin.New()
 	require.NoError(t, portal.RegisterRoutes(router, &identity.AuthService{}, &portal.Service{}, newIdempotencyStore(nil), ""))
-	params := strings.NewReplacer(":id", "{id}", ":sid", "{sid}")
+	params := strings.NewReplacer(":id", "{id}", ":sid", "{sid}", ":grant_id", "{grant_id}")
 	actual := make(map[string]bool)
 	for _, route := range router.Routes() {
 		path, method := params.Replace(route.Path), strings.ToLower(route.Method)
 		operation := paths[path].(contractMap)[method].(contractMap)
 		require.NotContains(t, operation, "x-permission")
 		actual[method+" "+path] = true
-		concrete := strings.NewReplacer("{id}", "1", "{sid}", "1").Replace(path)
+		concrete := strings.NewReplacer("{id}", "1", "{sid}", "1", "{grant_id}", "1").Replace(path)
 		out := httptest.NewRecorder()
 		router.ServeHTTP(out, httptest.NewRequest(route.Method, concrete, nil))
 		require.Equal(t, http.StatusUnauthorized, out.Code)

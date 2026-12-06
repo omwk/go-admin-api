@@ -13,7 +13,7 @@ import (
 )
 
 // NewService connects portal projections to the billing and gateway services.
-func NewService(store Store, money *billing.Service, lifecycle *gateway.Service, management gateway.ManagementStore, observations *gateway.ObservationService) (*Service, error) {
+func NewService(store Store, money *billing.Service, lifecycle *gateway.Service, management KeyStore, observations *gateway.ObservationService) (*Service, error) {
 	if store == nil || money == nil || lifecycle == nil || management == nil || observations == nil {
 		return nil, errors.New("portal dependencies are required")
 	}
