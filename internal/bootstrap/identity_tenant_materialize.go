@@ -27,6 +27,13 @@ func (s *tenantStore) Materialize(ctx context.Context, tenant int64, snap model.
 	if err != nil {
 		return 0, nil, err
 	}
+	service, err := identity.NewSeedService(s.seedStore)
+	if err != nil {
+		return 0, nil, err
+	}
+	if _, err := service.SyncCatalog(ctx, tenant); err != nil {
+		return 0, nil, err
+	}
 	dept, err := s.seedDepartment(ctx, tenant, identity.SeedDepartmentName)
 	return dept, roles, err
 }

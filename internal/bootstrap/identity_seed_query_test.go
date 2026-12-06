@@ -31,6 +31,14 @@ func TestSeedRepositoryDryRunMatrixMatchesInterface(t *testing.T) {
 		"SeedMenus": func(s *seedStore) error {
 			return s.SeedMenus(ctx, 17, []repo.SeedMenu{{Row: model.Menu{Path: &path, Type: "menu", Status: "active", Visible: true}}})
 		},
+		"SyncPermissions": func(s *seedStore) error {
+			_, err := s.SyncPermissions(ctx, 17, []model.Permission{{Code: permission.SystemMenuList, Name: "menu", Module: "system", Type: "api"}})
+			return err
+		},
+		"SyncMenus": func(s *seedStore) error {
+			_, err := s.SyncMenus(ctx, 17, []repo.SeedMenu{{Row: model.Menu{Path: &path, Type: "menu", Status: "active", Visible: true}}})
+			return err
+		},
 		"SeedRoles": func(s *seedStore) error {
 			return s.SeedRoles(ctx, 17, []repo.SeedRole{{Row: model.Role{Code: identity.OperatorRoleCode, Name: "operator", Status: "active", DataScope: "self"}}})
 		},

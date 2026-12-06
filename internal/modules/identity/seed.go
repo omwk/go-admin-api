@@ -22,6 +22,13 @@ const (
 // SeedService owns the initialization transaction and dependency order.
 type SeedService struct{ store repo.Seed }
 
+// CatalogSyncResult reports catalog rows added for one tenant.
+type CatalogSyncResult struct {
+	TenantID         int64 `json:"tenant_id"`
+	MenusAdded       int   `json:"menus_added"`
+	PermissionsAdded int   `json:"permissions_added"`
+}
+
 // NewSeedService accepts the dedicated bootstrap seed adapter.
 func NewSeedService(store repo.Seed) (*SeedService, error) {
 	if store == nil {
@@ -39,12 +46,9 @@ func (s *SeedService) Run(ctx context.Context, tenant int64, password string) er
 	if err != nil {
 		return err
 	}
-	permissions := []model.Permission{}
-	for _, item := range permission.All() {
-		if err := permission.Validate(item.Module, item.Code); err != nil {
-			return err
-		}
-		permissions = append(permissions, model.Permission{Code: item.Code, Name: item.Name, Module: item.Module, Type: item.Type})
+	permissions, err := seedPermissions()
+	if err != nil {
+		return err
 	}
 	return s.store.Transaction(ctx, func(ctx context.Context) error {
 		if err := s.store.LockSeed(ctx, tenant); err != nil {
@@ -61,4 +65,44 @@ func (s *SeedService) Run(ctx context.Context, tenant int64, password string) er
 		}
 		return s.store.SeedAdmin(ctx, tenant, repo.AdminSeed{Username: SeedAdminUsername, DepartmentName: SeedDepartmentName, RoleCode: SuperAdminRoleCode, PasswordHash: hash})
 	})
+}
+
+// SyncCatalog inserts missing catalog menus and permissions without changing tenant data.
+func (s *SeedService) SyncCatalog(ctx context.Context, tenant int64) (CatalogSyncResult, error) {
+	if tenant <= 0 {
+		return CatalogSyncResult{}, errors.New("seed tenant is required")
+	}
+	permissions, err := seedPermissions()
+	if err != nil {
+		return CatalogSyncResult{}, err
+	}
+	result := CatalogSyncResult{TenantID: tenant}
+	err = s.store.Transaction(ctx, func(ctx context.Context) error {
+		if err := s.store.LockSeed(ctx, tenant); err != nil {
+			return err
+		}
+		var err error
+		result.PermissionsAdded, err = s.store.SyncPermissions(ctx, tenant, permissions)
+		if err != nil {
+			return err
+		}
+		result.MenusAdded, err = s.store.SyncMenus(ctx, tenant, seedMenus())
+		return err
+	})
+	if err != nil {
+		return CatalogSyncResult{}, err
+	}
+	return result, nil
+}
+
+func seedPermissions() ([]model.Permission, error) {
+	items := permission.All()
+	permissions := make([]model.Permission, 0, len(items))
+	for _, item := range items {
+		if err := permission.Validate(item.Module, item.Code); err != nil {
+			return nil, err
+		}
+		permissions = append(permissions, model.Permission{Code: item.Code, Name: item.Name, Module: item.Module, Type: item.Type})
+	}
+	return permissions, nil
 }

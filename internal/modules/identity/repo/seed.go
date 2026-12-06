@@ -28,6 +28,8 @@ type Seed interface {
 	LockSeed(context.Context, int64) error
 	SeedPermissions(context.Context, int64, []model.Permission) error
 	SeedMenus(context.Context, int64, []SeedMenu) error
+	SyncPermissions(context.Context, int64, []model.Permission) (int, error)
+	SyncMenus(context.Context, int64, []SeedMenu) (int, error)
 	SeedRoles(context.Context, int64, []SeedRole) error
 	SeedAdmin(context.Context, int64, AdminSeed) error
 }

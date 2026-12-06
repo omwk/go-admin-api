@@ -38,6 +38,14 @@ func (s *seedRecorder) SeedMenus(context.Context, int64, []repo.SeedMenu) error 
 	s.calls = append(s.calls, "menus")
 	return nil
 }
+func (s *seedRecorder) SyncPermissions(_ context.Context, _ int64, rows []model.Permission) (int, error) {
+	s.calls = append(s.calls, "sync-permissions")
+	return len(rows), nil
+}
+func (s *seedRecorder) SyncMenus(_ context.Context, _ int64, rows []repo.SeedMenu) (int, error) {
+	s.calls = append(s.calls, "sync-menus")
+	return len(rows), nil
+}
 func (s *seedRecorder) SeedRoles(context.Context, int64, []repo.SeedRole) error {
 	s.calls = append(s.calls, "roles")
 	return nil
@@ -70,4 +78,17 @@ func TestSeedSuperAdminDataScopeInvariant(t *testing.T) {
 		}
 	}
 	require.True(t, found)
+}
+
+func TestSeedSyncCatalogReportsInsertedCatalog(t *testing.T) {
+	store := &seedRecorder{}
+	service, err := NewSeedService(store)
+	require.NoError(t, err)
+
+	result, err := service.SyncCatalog(context.Background(), 26)
+	require.NoError(t, err)
+	require.Equal(t, CatalogSyncResult{TenantID: 26, MenusAdded: len(seedMenus()), PermissionsAdded: len(permission.All())}, result)
+	require.Equal(t, []string{"transaction", "lock", "sync-permissions", "sync-menus"}, store.calls)
+	_, err = service.SyncCatalog(context.Background(), 0)
+	require.Error(t, err)
 }
