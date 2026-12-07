@@ -82,7 +82,11 @@ func (s *billingStore) OwnedWallet(ctx context.Context, a billing.Actor, id int6
 	q, cancel := s.database.WithContext(ctx)
 	defer cancel()
 	var out billing.Wallet
-	err := ownedWalletQuery(q, a).Select(billingWalletColumns).Where("w.id=?", id).Take(&out).Error
+	query := ownedWalletQuery(q, a)
+	if a.AllWallets {
+		query = q.Table("wallet w").Where("w.tenant_id=?", a.TenantID)
+	}
+	err := query.Select(billingWalletColumns).Where("w.id=?", id).Take(&out).Error
 	return out, billingDBError(err)
 }
 
