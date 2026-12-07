@@ -239,6 +239,7 @@ S3a-inbox.md              ← 系统层通知（用 a 后缀避让）
 | `BE-IDN-060-wallet-cleanup.md` | 重构 | BIL | 已合并 #100 | 清理钱包遗留模型 |
 | `BE-IDN-061-admin-wallet-scope.md` | 修复 | BIL | 已合并 #101 | 管理端钱包支持租户内代管 |
 | `BE-IDN-062-portal-route-detail.md` | 新增 | PLT | 已合并 #102 | 前台路由详情与在线试调 |
+| `BE-IDN-063-card-check.md` | 工具 | SYS | **待实现** | 任务卡自检脚本 |
 | `FE-036.md` | 新增 | PLT | 已合并 #43 | 用户中心文档与在线调试 |
 | `FE-032.md` | 修复 | PLT | 已合并 #39 | 前台订阅 API 与吊销修复 |
 | `BE-IDN-057-portal-secret-ids.md` | 修复 | PLT | 已合并 #97 | 前台 Key 列表返回密钥 ID |
