@@ -24,16 +24,17 @@ import (
 
 type gatewayHTTPFixture struct {
 	*orderQueryFixture
-	gate      *gatewayStore
-	life      *gateway.Service
-	resources *gateway.ResourceService
-	client    gateway.Client
-	key       gateway.IssuedSecret
-	grant     gateway.ResourceGrant
-	route     gateway.Route
-	handler   http.Handler
-	trialOpen *gateway.OpenHandler
-	orderID   int64
+	gate          *gatewayStore
+	life          *gateway.Service
+	resources     *gateway.ResourceService
+	client        gateway.Client
+	key           gateway.IssuedSecret
+	grant         gateway.ResourceGrant
+	route         gateway.Route
+	handler       http.Handler
+	trialOpen     *gateway.OpenHandler
+	portalLimiter portalTryLimiter
+	orderID       int64
 }
 
 func newGatewayHTTPFixture(t *testing.T) *gatewayHTTPFixture {
@@ -73,6 +74,7 @@ func newGatewayHTTPFixture(t *testing.T) *gatewayHTTPFixture {
 	open, err := gateway.NewOpenHandler(auth, f.gate, orders, calls, limiter, func() time.Time { return f.now })
 	require.NoError(t, err)
 	f.trialOpen = open
+	f.portalLimiter = portalTryLimiter{client: nonces.client}
 	observations, err := gateway.NewObservationService(f.gate, func() time.Time { return f.now }, 1, func(context.Context) (*gateway.OpenHandler, func() error, error) {
 		return f.trialOpen, func() error { return nil }, nil
 	})

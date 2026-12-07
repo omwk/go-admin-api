@@ -226,6 +226,23 @@ paths:
                         type: array
                         items: { $ref: '#/components/schemas/PublicRoute' }
         '401': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/routes/{id}:
+    get:
+      operationId: getPortalRoute
+      parameters:
+        - { $ref: '#/components/parameters/RouteID' }
+      responses:
+        '200':
+          description: Public route details, declared parameters and a representative sample.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/RouteDetail' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /api/v1/portal/keys/{id}/routes:
     get:
       operationId: listPortalKeyRoutes
@@ -275,6 +292,30 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/keys/{id}/try:
+    post:
+      operationId: tryPortalKeyRoute
+      parameters:
+        - { $ref: '#/components/parameters/KeyID' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TryInput' }
+      responses:
+        '200':
+          description: Bounded result from the subscribed route. The call is recorded as a manual test and is not billed.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Envelope' }
+                  - { type: object, properties: { data: { $ref: '#/components/schemas/TryResult' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/v1/portal/keys/{id}/routes/{grant_id}:
     delete:
       operationId: unsubscribePortalKeyRoute
@@ -343,6 +384,11 @@ components:
       in: path
       required: true
       schema: { type: integer, format: int64 }
+    RouteID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
     Page:
       name: page
       in: query
@@ -513,6 +559,71 @@ components:
         status: { type: string, enum: [active, suspended] }
         quota_daily: *int64
         quota_monthly: *int64
+    RouteParameter:
+      type: object
+      additionalProperties: false
+      required: [name, in, required, type, example, description]
+      properties:
+        name: { type: string }
+        in: { type: string, enum: [path, query, body] }
+        required: { type: boolean }
+        type: { type: string }
+        example: { type: string }
+        description: { type: string }
+    RouteSample:
+      type: object
+      required: [query, body]
+      properties:
+        query: { type: object, additionalProperties: true }
+        body: { type: object, additionalProperties: true }
+    RouteDetail:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, method, path, route_group, billing_mode, price_cents, units_per_call, currency, parameters, sample]
+      properties:
+        id: *int64
+        code: { type: string }
+        name: { type: string }
+        method: { type: string }
+        path: { type: string }
+        route_group: { type: string }
+        billing_mode: { type: string, enum: [free, per_call, package] }
+        price_cents: *int64
+        units_per_call: *int64
+        currency: { type: string }
+        parameters:
+          type: array
+          items: { $ref: '#/components/schemas/RouteParameter' }
+        sample: { $ref: '#/components/schemas/RouteSample' }
+    TryInput:
+      type: object
+      additionalProperties: false
+      required: [route_id]
+      properties:
+        route_id: *int64
+        method: { type: string }
+        path: { type: string }
+        query: { type: object, additionalProperties: { type: string } }
+        body: { type: object, additionalProperties: true }
+    TryResult:
+      type: object
+      additionalProperties: false
+      required: [status_code, error_code, latency_ms, response, truncated, test, call_id, billing]
+      properties:
+        status_code: { type: integer }
+        error_code: { type: integer }
+        latency_ms: *int64
+        response: {}
+        truncated: { type: boolean }
+        test: { type: boolean, enum: [true] }
+        call_id: { type: string }
+        billing:
+          type: object
+          required: [mode, units, billed]
+          properties:
+            mode: { type: string }
+            units: *int64
+            billed: { type: boolean, enum: [false] }
     Usage:
       type: object
       additionalProperties: false
