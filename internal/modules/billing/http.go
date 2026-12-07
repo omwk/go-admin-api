@@ -53,7 +53,7 @@ type walletInput struct {
 
 func (h *AdminHandler) handle(c *gin.Context) {
 	user := identity.AdminActor(c).User
-	a := Actor{TenantID: user.TenantID, UserID: user.ID}
+	a := Actor{TenantID: user.TenantID, UserID: user.ID, AllWallets: true}
 	id := int64(0)
 	if c.Param("id") != "" {
 		var err error

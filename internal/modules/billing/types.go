@@ -8,8 +8,11 @@ import (
 // Currency is the only settlement currency supported by M9a.
 const Currency = "CNY"
 
-// Actor identifies the human responsible for an owned account's funding.
-type Actor struct{ TenantID, UserID int64 }
+// Actor identifies the human responsible for an account's funding.
+type Actor struct {
+	TenantID, UserID int64
+	AllWallets       bool // Allows management operations across wallets in this tenant.
+}
 
 // Wallet reports book balance and its reserved portion in integer cents.
 type Wallet struct {
