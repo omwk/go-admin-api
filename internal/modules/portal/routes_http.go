@@ -2,13 +2,41 @@ package portal
 
 import (
 	"context"
+	"net"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/omwk/go-admin-api/internal/modules/gateway"
 )
 
 func (h *handler) routes(c *gin.Context) {
 	out, err := h.service.Routes(c.Request.Context(), portalActor(c))
+	respond(c, out, err)
+}
+
+func (h *handler) route(c *gin.Context) {
+	id, err := pathID(c, "id")
+	if err != nil {
+		respond(c, nil, err)
+		return
+	}
+	out, err := h.service.Route(c.Request.Context(), portalActor(c), id)
+	respond(c, out, err)
+}
+
+func (h *handler) tryRoute(c *gin.Context) {
+	id, err := pathID(c, "id")
+	if err != nil {
+		respond(c, nil, err)
+		return
+	}
+	var in gateway.TryInput
+	if _, err := decodeBody(c, &in); err != nil {
+		respond(c, nil, err)
+		return
+	}
+	source := net.JoinHostPort(c.ClientIP(), "0")
+	out, err := h.service.Try(c.Request.Context(), portalActor(c), id, in, source, h.tryLimiter)
 	respond(c, out, err)
 }
 

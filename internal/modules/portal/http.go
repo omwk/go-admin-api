@@ -21,14 +21,18 @@ type handler struct {
 	service       *Service
 	requests      idem.Store
 	publicBaseURL string
+	tryLimiter    TryLimiter
 }
 
 // RegisterRoutes exposes portal operations to authenticated users without RBAC permissions.
-func RegisterRoutes(router *gin.Engine, auth *identity.AuthService, service *Service, requests idem.Store, publicBaseURL string) error {
+func RegisterRoutes(router *gin.Engine, auth *identity.AuthService, service *Service, requests idem.Store, publicBaseURL string, limiters ...TryLimiter) error {
 	if router == nil || auth == nil || service == nil || requests == nil {
 		return errors.New("portal route dependencies are required")
 	}
 	h := &handler{service: service, requests: requests, publicBaseURL: publicBaseURL}
+	if len(limiters) > 0 {
+		h.tryLimiter = limiters[0]
+	}
 	group := router.Group("/api/v1/portal", identity.JWTAuth(auth))
 	group.GET("/meta", h.meta)
 	group.Use(func(c *gin.Context) {
@@ -53,8 +57,10 @@ func RegisterRoutes(router *gin.Engine, auth *identity.AuthService, service *Ser
 	group.POST("/keys/:id/secrets", h.rotateKey)
 	group.POST("/keys/:id/secrets/:sid/revoke", h.revokeKey)
 	group.GET("/routes", h.routes)
+	group.GET("/routes/:id", h.route)
 	group.GET("/keys/:id/routes", h.keyRoutes)
 	group.POST("/keys/:id/routes", h.subscribeRoute)
+	group.POST("/keys/:id/try", h.tryRoute)
 	group.DELETE("/keys/:id/routes/:grant_id", h.unsubscribeRoute)
 	group.GET("/usage", h.usage)
 	group.GET("/usage/summary", h.usageSummary)

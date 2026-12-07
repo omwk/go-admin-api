@@ -16,6 +16,7 @@ import (
 	"github.com/omwk/go-admin-api/internal/modules/identity"
 	"github.com/omwk/go-admin-api/internal/modules/integration"
 	"github.com/omwk/go-admin-api/internal/modules/portal"
+	"github.com/redis/go-redis/v9"
 )
 
 func registerTradeAndGatewayRoutes(router *gin.Engine, auth *identity.AuthService, profiles *identity.ProfileService, database *db.DB, shared *cache.Cache, cfg *config.Config) error {
@@ -65,7 +66,10 @@ func registerGatewayRoutes(router *gin.Engine, auth *identity.AuthService, profi
 	if err != nil {
 		return err
 	}
-	if err := portal.RegisterRoutes(router, auth, portalService, newIdempotencyStore(database), info.PublicBaseURL); err != nil {
+	tryLimiter := portalTryLimiter{client: redis.NewClient(&redis.Options{Addr: cfg.Redis.Addr, Password: cfg.Redis.Password, DB: cfg.Redis.DB,
+		PoolSize: cfg.Redis.PoolSize, MinIdleConns: cfg.Redis.MinIdleConns, MaxRetries: -1,
+		DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second, PoolTimeout: time.Second, ContextTimeoutEnabled: true})}
+	if err := portal.RegisterRoutes(router, auth, portalService, newIdempotencyStore(database), info.PublicBaseURL, tryLimiter); err != nil {
 		return err
 	}
 	reports, err := newBillingReconciler(database, time.Now)

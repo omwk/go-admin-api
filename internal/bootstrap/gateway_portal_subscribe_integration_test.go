@@ -13,6 +13,7 @@ import (
 
 	"github.com/omwk/go-admin-api/internal/modules/billing"
 	"github.com/omwk/go-admin-api/internal/modules/gateway"
+	"github.com/omwk/go-admin-api/internal/modules/integration"
 	"github.com/omwk/go-admin-api/internal/modules/portal"
 	"github.com/stretchr/testify/require"
 )
@@ -27,15 +28,92 @@ func TestGatewayPortalSubscribeIntegrationLifecycle(t *testing.T) {
 	f := newGatewayHTTPFixture(t)
 	registerPortalSubscriptionFixture(t, f)
 	privateID, disabledID, foreignID := assertPortalSubscribableRoutes(t, f)
+	privateDetail, _ := portalRequest(t, f, http.MethodGet, fmt.Sprintf("%s/%d", portalRoutesPath, privateID), nil)
+	require.Equal(t, http.StatusNotFound, privateDetail.Code, privateDetail.Body.String())
+	validateOpenAPIResponse(t, readPortalContract(t), portalRoutesPath+"/{id}", "get", privateDetail.Code, privateDetail.Body.Bytes())
+	t.Logf("#3 GET private route detail HTTP %d", privateDetail.Code)
+	usageCapability := gateway.Capabilities()[1]
+	usageRoute, err := f.gate.SaveRoute(f.ctx, f.gatewayActor(), gateway.Route{Name: "Usage", Code: usageCapability.Code, Capability: usageCapability.Code,
+		Method: usageCapability.Method, Path: usageCapability.Path, RouteGroup: usageCapability.Group, Visibility: "public", Status: "enabled", BillingMode: "free"})
+	require.NoError(t, err)
+	usageDetailResponse, usageDetail := portalRequest(t, f, http.MethodGet, fmt.Sprintf("%s/%d", portalRoutesPath, usageRoute.ID), nil)
+	require.Equal(t, http.StatusOK, usageDetailResponse.Code, usageDetailResponse.Body.String())
+	var usageData portal.RouteDetail
+	require.NoError(t, json.Unmarshal(usageDetail["data"], &usageData))
+	require.Equal(t, []portal.RouteParameter{{Name: "date", In: "query", Required: false, Type: "string", Example: "2026-12-08", Description: "查询日期，格式为 YYYY-MM-DD"}}, usageData.Parameters)
+	t.Logf("#2 GET usage.read route detail HTTP %d parameters=%s", usageDetailResponse.Code, mustPortalJSON(t, usageData.Parameters))
+	integrationService, err := integration.NewService(&integrationStore{database: f.database}, nil, true, time.Now)
+	require.NoError(t, err)
+	integrationDefinition, err := integrationService.Create(f.ctx, integration.Actor{TenantID: f.gatewayActor().TenantID, UserID: f.gatewayActor().UserID},
+		integration.Input{Name: "portal-route-detail", BaseURL: "https://example.com", AuthType: "none", TimeoutMS: 5000, Status: "active"})
+	require.NoError(t, err)
+	endpoint, err := integrationService.SaveEndpoint(f.ctx, integration.Actor{TenantID: f.gatewayActor().TenantID, UserID: f.gatewayActor().UserID}, integrationDefinition.ID, 0,
+		integration.EndpointInput{Code: "detail-endpoint", Name: "Detail endpoint", Method: http.MethodGet, Path: "/proxy/{id}", Status: "active",
+			Parameters: []integration.Parameter{{Name: "id", In: "path", Required: true, Type: "integer", Example: "42", Description: "External object ID"},
+				{Name: "filter", In: "query", Required: false, Type: "string", Example: "active", Description: "Filter value"}}})
+	require.NoError(t, err)
+	proxyRoute, err := f.gate.SaveRoute(f.ctx, f.gatewayActor(), gateway.Route{Name: "Proxy detail", Code: "proxy.detail", Capability: "proxy.detail", RouteType: "proxy",
+		IntegrationID: &integrationDefinition.ID, EndpointID: &endpoint.ID, Method: http.MethodGet, Path: "/open/v1/proxy/:id", RouteGroup: "proxy",
+		Visibility: "public", Status: "enabled", BillingMode: "free"})
+	require.NoError(t, err)
+	proxyDetailResponse, proxyDetail := portalRequest(t, f, http.MethodGet, fmt.Sprintf("%s/%d", portalRoutesPath, proxyRoute.ID), nil)
+	require.Equal(t, http.StatusOK, proxyDetailResponse.Code, proxyDetailResponse.Body.String())
+	var proxyData portal.RouteDetail
+	require.NoError(t, json.Unmarshal(proxyDetail["data"], &proxyData))
+	require.Equal(t, []portal.RouteParameter{{Name: "id", In: "path", Required: true, Type: "integer", Example: "42", Description: "External object ID"},
+		{Name: "filter", In: "query", Required: false, Type: "string", Example: "active", Description: "Filter value"}}, proxyData.Parameters)
+	t.Logf("#1 GET proxy route detail HTTP %d parameters=%s", proxyDetailResponse.Code, mustPortalJSON(t, proxyData.Parameters))
 	created, body := portalRequest(t, f, http.MethodPost, "/api/v1/portal/keys", map[string]any{"name": "subscription-key"})
 	require.Equal(t, 201, created.Code)
 	var key portalIssued
 	require.NoError(t, json.Unmarshal(body["data"], &key))
+	peer := createObservationUser(t, f, f.gatewayActor().TenantID, "portal-try-peer", false, f.user.DepartmentID)
+	foreignClient, _, err := f.life.Create(f.ctx, gateway.Actor{TenantID: peer.TenantID, UserID: peer.ID}, "foreign-try-key", peer.ID, nil)
+	require.NoError(t, err)
+	foreignTry, _ := portalRequest(t, f, http.MethodPost, fmt.Sprintf("/api/v1/portal/keys/%d/try", foreignClient.ID), gateway.TryInput{RouteID: f.route.ID})
+	require.Equal(t, http.StatusNotFound, foreignTry.Code, foreignTry.Body.String())
+	validateOpenAPIResponse(t, readPortalContract(t), "/api/v1/portal/keys/{id}/try", "post", foreignTry.Code, foreignTry.Body.Bytes())
+	t.Logf("#6 POST portal try using another user's key HTTP %d", foreignTry.Code)
 	path := fmt.Sprintf("/api/v1/portal/keys/%d/routes", key.Client.ID)
 	listed, empty := portalRequest(t, f, http.MethodGet, path, nil)
 	require.Equal(t, 200, listed.Code)
 	require.JSONEq(t, `[]`, string(empty["data"]))
+	unsubscribed, _ := portalRequest(t, f, http.MethodPost, fmt.Sprintf("/api/v1/portal/keys/%d/try", key.Client.ID), gateway.TryInput{RouteID: f.route.ID})
+	require.Equal(t, http.StatusForbidden, unsubscribed.Code, unsubscribed.Body.String())
+	validateOpenAPIResponse(t, readPortalContract(t), "/api/v1/portal/keys/{id}/try", "post", unsubscribed.Code, unsubscribed.Body.Bytes())
+	t.Logf("#5 POST portal try before subscription HTTP %d", unsubscribed.Code)
 	grantID := assertPortalSubscriptionCreated(t, f, path, key.Client.ID)
+	detailResponse, detail := portalRequest(t, f, http.MethodGet, fmt.Sprintf("%s/%d", portalRoutesPath, f.route.ID), nil)
+	require.Equal(t, http.StatusOK, detailResponse.Code, detailResponse.Body.String())
+	validateOpenAPIResponse(t, readPortalContract(t), portalRoutesPath+"/{id}", "get", detailResponse.Code, detailResponse.Body.Bytes())
+	var detailData portal.RouteDetail
+	require.NoError(t, json.Unmarshal(detail["data"], &detailData))
+	require.Equal(t, f.route.ID, detailData.ID)
+	require.Equal(t, []portal.RouteParameter{{Name: "id", In: "path", Required: true, Type: "string", Example: "order-public-id", Description: "订单公开标识"}}, detailData.Parameters)
+	parameterJSON, err := json.Marshal(detailData.Parameters)
+	require.NoError(t, err)
+	t.Logf("#1/#2 GET route detail HTTP %d parameters=%s", detailResponse.Code, parameterJSON)
+	tryPath := fmt.Sprintf("/open/v1/orders/%s/status", f.grant.PublicID)
+	accountBeforeResponse, accountBefore := portalRequest(t, f, http.MethodGet, "/api/v1/portal/account", nil)
+	require.Equal(t, http.StatusOK, accountBeforeResponse.Code)
+	var before portal.Account
+	require.NoError(t, json.Unmarshal(accountBefore["data"], &before))
+	tryResponse, tryBody := portalRequest(t, f, http.MethodPost, fmt.Sprintf("/api/v1/portal/keys/%d/try", key.Client.ID), gateway.TryInput{RouteID: f.route.ID, Path: tryPath})
+	require.Equal(t, http.StatusOK, tryResponse.Code, tryResponse.Body.String())
+	validateOpenAPIResponse(t, readPortalContract(t), "/api/v1/portal/keys/{id}/try", "post", tryResponse.Code, tryResponse.Body.Bytes())
+	var tryData gateway.TryResult
+	require.NoError(t, json.Unmarshal(tryBody["data"], &tryData))
+	require.True(t, tryData.Test)
+	require.False(t, tryData.Billing.Billed)
+	accountAfterResponse, accountAfter := portalRequest(t, f, http.MethodGet, "/api/v1/portal/account", nil)
+	require.Equal(t, http.StatusOK, accountAfterResponse.Code)
+	var after portal.Account
+	require.NoError(t, json.Unmarshal(accountAfter["data"], &after))
+	require.Equal(t, before.BalanceCents, after.BalanceCents)
+	require.Equal(t, before.MonthSpentCents, after.MonthSpentCents)
+	require.NotContains(t, string(tryBody["data"]), key.Key.Secret)
+	require.NotContains(t, f.logs.text(), key.Key.Secret)
+	t.Logf("#4/#9 POST portal try HTTP %d test=%t billed=%t balance_cents=%d→%d month_spent_cents=%d→%d", tryResponse.Code, tryData.Test, tryData.Billing.Billed, before.BalanceCents, after.BalanceCents, before.MonthSpentCents, after.MonthSpentCents)
 	orderGrant, err := f.resources.Grant(f.ctx, f.gatewayActor(), key.Client.ID, f.orderID)
 	require.NoError(t, err)
 	server := httptest.NewServer(f.handler)
@@ -57,6 +135,32 @@ func TestGatewayPortalSubscribeIntegrationLifecycle(t *testing.T) {
 	t.Logf("#5 DELETE %s -> HTTP %d", revokePath, revoked.Code)
 	assertPortalSignedStatus(t, f, server, key, orderGrant.PublicID, 403, 80104, 5)
 	assertPortalSubscriptionAudit(t, f, key.Client.ID)
+	assertPortalTryRateLimit(t, f)
+	rateLimited, _ := portalRequest(t, f, http.MethodPost, fmt.Sprintf("/api/v1/portal/keys/%d/try", f.client.ID), gateway.TryInput{RouteID: f.route.ID, Path: f.route.Path})
+	require.Equal(t, http.StatusTooManyRequests, rateLimited.Code, rateLimited.Body.String())
+	validateOpenAPIResponse(t, readPortalContract(t), "/api/v1/portal/keys/{id}/try", "post", rateLimited.Code, rateLimited.Body.Bytes())
+	t.Logf("#8 POST portal try request 31 HTTP %d", rateLimited.Code)
+}
+
+func mustPortalJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	return encoded
+}
+
+func assertPortalTryRateLimit(t *testing.T, f *gatewayHTTPFixture) {
+	t.Helper()
+	actor := portal.Actor{TenantID: f.gatewayActor().TenantID, UserID: f.gatewayActor().UserID}
+	for i := 0; i < 29; i++ {
+		allowed, err := f.portalLimiter.Allow(f.ctx, actor)
+		require.NoError(t, err)
+		require.True(t, allowed, "request %d should be within the per-minute limit", i+1)
+	}
+	allowed, err := f.portalLimiter.Allow(f.ctx, actor)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	t.Log("#8 after the successful portal try and 29 additional requests, 30 total were allowed")
 }
 
 func registerPortalSubscriptionFixture(t *testing.T, f *gatewayHTTPFixture) {
@@ -69,7 +173,7 @@ func registerPortalSubscriptionFixture(t *testing.T, f *gatewayHTTPFixture) {
 	require.NoError(t, err)
 	service, err := portal.NewService(&portalStore{database: f.database}, money, f.life, f.gate, observations)
 	require.NoError(t, err)
-	require.NoError(t, portal.RegisterRoutes(f.router, f.identityFixture.service, service, newIdempotencyStore(f.database), ""))
+	require.NoError(t, portal.RegisterRoutes(f.router, f.identityFixture.service, service, newIdempotencyStore(f.database), "", f.portalLimiter))
 }
 
 func assertPortalSubscribableRoutes(t *testing.T, f *gatewayHTTPFixture) (int64, int64, int64) {
